@@ -241,7 +241,7 @@ export function CommandPalette({
         <div className="flex items-center justify-between border-t border-slate-800 bg-slate-950/60 px-4 py-2 text-[11px] text-slate-400">
           <span className="inline-flex items-center gap-1">
             <Command className="h-3 w-3 text-slate-500" />
-            Live PostgreSQL Query
+            ReturnDesk Quick Search
           </span>
           <span>ESC to close</span>
         </div>

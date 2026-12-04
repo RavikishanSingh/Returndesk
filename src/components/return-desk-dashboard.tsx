@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   AlertCircle,
   ArrowDownUp,
@@ -18,19 +19,26 @@ import {
   Flame,
   Inbox,
   Layers,
+  LayoutDashboard,
   LayoutList,
   Loader2,
+  LogIn,
+  LogOut,
   MessageSquare,
   Plus,
   RefreshCw,
   RotateCcw,
   Search,
   ShieldCheck,
-  Sparkles,
   Trash2,
   X,
   XCircle,
 } from 'lucide-react';
+import {
+  clearClientDemoAgent,
+  DEFAULT_DEMO_AGENT,
+  type DemoAgent,
+} from '@/lib/auth/demo-session';
 import {
   extractErrorMessage,
   fetchReturnRequests,
@@ -196,11 +204,15 @@ function ResolutionDonut({
 
 interface ReturnDeskDashboardProps {
   initialNotice?: string | null;
+  initialAgent?: DemoAgent;
 }
 
 export function ReturnDeskDashboard({
   initialNotice = null,
+  initialAgent = DEFAULT_DEMO_AGENT,
 }: ReturnDeskDashboardProps) {
+  const router = useRouter();
+  const activeAgent = initialAgent;
   const [searchInput, setSearchInput] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedStatuses, setSelectedStatuses] = useState<ReturnStatus[]>([]);
@@ -394,7 +406,10 @@ export function ReturnDeskDashboard({
     setNotice(null);
     setBusyRowId(item.id);
     try {
-      const updated = await transitionReturnRequestApi(item.id, { toStatus });
+      const updated = await transitionReturnRequestApi(item.id, {
+        toStatus,
+        actorName: activeAgent.name,
+      });
       setNotice(`${updated.reference} moved to ${updated.status}.`);
       await reloadRequests();
     } catch (err) {
@@ -493,13 +508,13 @@ export function ReturnDeskDashboard({
     dotColor?: string;
   }> = [
     {
-      label: 'All Requests',
+      label: 'All Returns',
       statuses: [],
       count: counts.total,
       icon: Layers,
     },
     {
-      label: 'Action Queue',
+      label: 'Needs Action',
       statuses: ['Open', 'In Review'],
       count: counts.open + counts.inReview,
       icon: Flame,
@@ -542,14 +557,19 @@ export function ReturnDeskDashboard({
     },
   ];
 
+  function handleSignOutDemo() {
+    clearClientDemoAgent();
+    router.push('/login');
+  }
+
   const singleStatusDropdownValue =
     selectedStatuses.length === 1 ? selectedStatuses[0] : '';
 
   return (
     <div className="flex min-h-screen text-slate-900">
       {/* Obsidian App Sidebar (Desktop lg+) */}
-      <aside className="hidden w-60 shrink-0 flex-col justify-between border-r border-slate-800/80 bg-[#0b0f19] px-3.5 py-5 text-slate-300 lg:sticky lg:top-0 lg:flex lg:h-screen lg:overflow-y-auto">
-        <div className="space-y-6">
+      <aside className="hidden w-60 shrink-0 flex-col justify-between border-r border-slate-800/80 bg-[#0b0f19] px-3.5 py-4 text-slate-300 lg:sticky lg:top-0 lg:flex lg:h-screen lg:overflow-y-auto">
+        <div className="space-y-4">
           {/* Brand */}
           <div className="flex items-center justify-between px-1">
             <div className="flex items-center gap-2.5">
@@ -557,14 +577,11 @@ export function ReturnDeskDashboard({
                 <RotateCcw className="h-4.5 w-4.5 stroke-[2.25]" />
               </div>
               <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-base font-bold tracking-tight text-white">
-                    ReturnDesk
-                  </span>
-                </div>
-                <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-400">
-                  <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" />
-                  PostgreSQL Live
+                <span className="block text-base font-bold tracking-tight text-white">
+                  ReturnDesk
+                </span>
+                <span className="block text-[11px] text-slate-400">
+                  Support Operations
                 </span>
               </div>
             </div>
@@ -574,18 +591,42 @@ export function ReturnDeskDashboard({
           <button
             type="button"
             onClick={() => setCreateOpen(true)}
-            className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-400 px-3.5 py-2.5 text-sm font-semibold text-slate-950 shadow-sm shadow-amber-500/20 transition hover:bg-amber-300"
+            className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-400 px-3 py-2 text-sm font-semibold text-slate-950 shadow-sm shadow-amber-500/20 transition hover:bg-amber-300"
           >
             <Plus className="h-4 w-4 stroke-[2.5]" />
             <span>New Return Request</span>
           </button>
 
-          {/* Desk Queues */}
+          {/* Workspace Nav */}
           <div>
             <p className="px-2 text-[10px] font-semibold tracking-wider text-slate-500 uppercase">
-              Desk Queues
+              Workspace
             </p>
-            <nav className="mt-2 space-y-0.5" aria-label="Desk queues">
+            <nav className="mt-1.5 space-y-0.5" aria-label="Workspace navigation">
+              <button
+                type="button"
+                onClick={handleResetFilters}
+                className="flex w-full items-center gap-2.5 rounded-xl bg-slate-800/70 px-2.5 py-1.5 text-xs font-medium text-white ring-1 ring-white/10"
+              >
+                <LayoutDashboard className="h-3.5 w-3.5 text-amber-400" />
+                <span>Dashboard</span>
+              </button>
+              <Link
+                href="/login"
+                className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-400 transition hover:bg-slate-800/50 hover:text-slate-100"
+              >
+                <LogIn className="h-3.5 w-3.5 text-slate-500" />
+                <span>Demo Login</span>
+              </Link>
+            </nav>
+          </div>
+
+          {/* Lifecycle Stages */}
+          <div>
+            <p className="px-2 text-[10px] font-semibold tracking-wider text-slate-500 uppercase">
+              Return Stages
+            </p>
+            <nav className="mt-1.5 space-y-0.5" aria-label="Return stages">
               {sidebarViews.map((view) => {
                 const isActive = arraysEqual(selectedStatuses, view.statuses);
                 const Icon = view.icon;
@@ -594,7 +635,7 @@ export function ReturnDeskDashboard({
                     key={view.label}
                     type="button"
                     onClick={() => applyStatusFilter(view.statuses)}
-                    className={`flex w-full items-center justify-between rounded-xl px-2.5 py-2 text-xs font-medium transition ${
+                    className={`flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-xs font-medium transition ${
                       isActive
                         ? 'bg-slate-800/95 text-white shadow-inner ring-1 ring-white/10'
                         : 'text-slate-400 hover:bg-slate-800/50 hover:text-slate-100'
@@ -663,15 +704,36 @@ export function ReturnDeskDashboard({
           </div>
         </div>
 
-        {/* Guardrails Footer Card */}
-        <div className="mt-6 rounded-xl border border-slate-800 bg-slate-900/90 p-3 text-[11px]">
-          <div className="flex items-center gap-1.5 font-semibold text-amber-300">
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>5 Server Rules Enforced</span>
+        {/* Active Agent Profile Footer */}
+        <div className="mt-3 rounded-xl border border-slate-800 bg-slate-900/90 p-2.5">
+          <div className="flex items-center gap-2.5">
+            <CustomerAvatar name={activeAgent.name} />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-semibold text-white">
+                {activeAgent.name}
+              </p>
+              <p className="truncate text-[11px] text-slate-400">
+                {activeAgent.role}
+              </p>
+            </div>
           </div>
-          <p className="mt-1 leading-relaxed text-slate-400">
-            Strict state machine, approval resolution invariants, 1 live item/order, post-decision lock, and soft removal.
-          </p>
+          <div className="mt-2 flex items-center gap-1.5 border-t border-slate-800 pt-2">
+            <Link
+              href="/login"
+              className="flex-1 rounded-lg border border-slate-700 bg-slate-800/80 px-2 py-1 text-center text-[11px] font-medium text-slate-200 transition hover:border-slate-600 hover:bg-slate-800"
+            >
+              Switch Agent
+            </Link>
+            <button
+              type="button"
+              onClick={handleSignOutDemo}
+              title="Sign out to Demo Login"
+              aria-label="Sign out to Demo Login"
+              className="rounded-lg border border-slate-700 bg-slate-800/60 p-1.5 text-slate-400 transition hover:border-rose-500/40 hover:text-rose-300"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       </aside>
 
@@ -699,14 +761,14 @@ export function ReturnDeskDashboard({
               {/* Desktop Page Title (lg+) */}
               <div className="hidden items-center gap-2.5 lg:flex">
                 <h1 className="text-lg font-bold tracking-tight text-slate-900">
-                  Operations Desk
+                  Returns Dashboard
                 </h1>
                 <span className="rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 text-xs font-medium text-slate-600">
                   {arraysEqual(selectedStatuses, ['Open', 'In Review'])
-                    ? 'Action Queue'
+                    ? 'Needs Action'
                     : selectedStatuses.length === 1
                       ? selectedStatuses[0]
-                      : 'All Active'}
+                      : 'All Returns'}
                 </span>
               </div>
             </div>
@@ -771,6 +833,14 @@ export function ReturnDeskDashboard({
                 />
                 <span className="hidden sm:inline">Refresh</span>
               </button>
+
+              <Link
+                href="/login"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 shadow-2xs transition hover:bg-slate-50 lg:hidden"
+              >
+                <LogIn className="h-3.5 w-3.5 text-slate-500" />
+                <span className="hidden sm:inline">Demo Login</span>
+              </Link>
 
               {/* New Return Request button visible on < lg (sidebar already has primary CTA on lg+) */}
               <button
@@ -1426,14 +1496,13 @@ export function ReturnDeskDashboard({
                         key={activeSplitId}
                         requestId={activeSplitId}
                         mode="split"
+                        defaultAgentName={activeAgent.name}
                         onMutated={() => {
                           void reloadRequests();
                         }}
                         onRemoved={(removed) => {
                           setSplitSelectedId(null);
-                          setNotice(
-                            `${removed.reference} was taken off the desk (record preserved in database).`
-                          );
+                          setNotice(`${removed.reference} was taken off the desk.`);
                           void reloadRequests();
                         }}
                       />
@@ -1825,15 +1894,14 @@ export function ReturnDeskDashboard({
             <RequestWorkspace
               requestId={inspectId}
               mode="drawer"
+              defaultAgentName={activeAgent.name}
               onCloseDrawer={() => setInspectId(null)}
               onMutated={() => {
                 void reloadRequests();
               }}
               onRemoved={(removed) => {
                 setInspectId(null);
-                setNotice(
-                  `${removed.reference} was taken off the desk (record preserved in database).`
-                );
+                setNotice(`${removed.reference} was taken off the desk.`);
                 void reloadRequests();
               }}
             />

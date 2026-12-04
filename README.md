@@ -126,8 +126,8 @@ npm test
 1. **Rule 3 uniqueness key & removal interaction**: Uniqueness of live requests is checked case-insensitively on trimmed `(orderNumber, itemName)` across active requests in `Open`, `In Review`, or `Approved` status (`removed_at IS NULL`). If a previous request for that order/item is `Rejected`, `Completed`, or soft-removed from `Open`, a new request for that order/item is allowed.
 2. **Customer contact fields**: `customerEmail` is required and `customerPhone` is optional, keeping API payloads predictable while recording reachable contact info.
 3. **Currency**: Refund amounts are modeled in USD (`refundAmount` in dollars at the API boundary, stored as integer `refund_amount_cents`).
-4. **No user authentication**: ReturnDesk acts as a single support-team desk per the brief (agent name on notes defaults to `Support Agent` and can be customized per note). Adding SSO/Auth was intentionally left out of scope in favor of rock-solid rule enforcement, SQL queries, and testing.
-5. **What we added beyond core scope**: Automated unit and PostgreSQL/API integration tests (`vitest`), a live SQL-aggregated desk status KPI bar, and an append-only `return_events` status & audit timeline.
+4. **Demo Login (`/login`)**: Includes a non-blocking demo support-team sign-in screen (`/login`) allowing switching between preset support personas (`Priya Nair`, `Marcus Vance`, `Jordan Lee`) stored in a session cookie for attributing new notes and status transitions—while keeping `/` and `/api/*` directly accessible without an authentication wall for evaluation.
+5. **What we added beyond core scope**: Automated unit and PostgreSQL/API integration tests (`vitest`), live SQL-aggregated pipeline/reason/refund analytics, `⌘K` command palette, Split Desk workbench mode, Demo Login (`/login`), and an append-only `return_events` status & audit timeline.
 
 ---
 

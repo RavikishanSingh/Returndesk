@@ -22,16 +22,24 @@ function createPool(): Pool {
     connectionString.includes('127.0.0.1');
   const forceDisableSsl = process.env.DATABASE_SSL === 'false';
 
-  return new Pool({
+  const pool = new Pool({
     connectionString,
-    max: process.env.NODE_ENV === 'production' ? 10 : 5,
-    idleTimeoutMillis: 20_000,
-    connectionTimeoutMillis: 10_000,
+    max: process.env.NODE_ENV === 'production' ? 6 : 5,
+    idleTimeoutMillis: 25_000,
+    connectionTimeoutMillis: 25_000,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
     ssl:
       forceDisableSsl || (isLocal && process.env.DATABASE_SSL !== 'true')
         ? false
         : { rejectUnauthorized: false },
   });
+
+  pool.on('error', (err) => {
+    console.error('[PostgreSQL Pool Error]', err.message);
+  });
+
+  return pool;
 }
 
 export function getPool(): Pool {

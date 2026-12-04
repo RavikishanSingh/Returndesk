@@ -54,6 +54,7 @@ import {
 interface RequestWorkspaceProps {
   requestId: string;
   mode: 'page' | 'drawer' | 'split';
+  defaultAgentName?: string;
   onCloseDrawer?: () => void;
   onMutated?: (updated: ReturnRequestDetailDto) => void;
   onRemoved?: (removed: { reference: string; id: string }) => void;
@@ -71,6 +72,7 @@ function getStepIndex(status: ReturnStatus): number {
 export function RequestWorkspace({
   requestId,
   mode,
+  defaultAgentName = 'Support Agent',
   onCloseDrawer,
   onMutated,
   onRemoved,
@@ -107,7 +109,7 @@ export function RequestWorkspace({
   const [refundAmount, setRefundAmount] = useState('');
   const [transitionNote, setTransitionNote] = useState('');
 
-  const [noteAuthor, setNoteAuthor] = useState('Support Agent');
+  const [noteAuthor, setNoteAuthor] = useState(defaultAgentName);
   const [noteBody, setNoteBody] = useState('');
   const [noteBusy, setNoteBusy] = useState(false);
 
@@ -240,6 +242,7 @@ export function RequestWorkspace({
             }
           : {}),
         ...(transitionNote.trim() ? { note: transitionNote.trim() } : {}),
+        actorName: defaultAgentName,
       });
       setRequest(updated);
       hydrateEditForm(updated);
@@ -1218,7 +1221,7 @@ export function RequestWorkspace({
                         Take {request.reference} off the active desk?
                       </p>
                       <p className="text-rose-700">
-                        It will no longer appear in lists or be fetchable, while its audit record remains preserved in PostgreSQL.
+                        This ticket will be archived from the active desk while keeping its full history intact.
                       </p>
                       <div className="flex gap-2">
                         <button

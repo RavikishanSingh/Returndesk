@@ -5,9 +5,13 @@ import { RequestWorkspace } from './request-workspace';
 
 interface RequestDetailViewProps {
   requestId: string;
+  defaultAgentName?: string;
 }
 
-export function RequestDetailView({ requestId }: RequestDetailViewProps) {
+export function RequestDetailView({
+  requestId,
+  defaultAgentName,
+}: RequestDetailViewProps) {
   const router = useRouter();
 
   return (
@@ -15,6 +19,7 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
       <RequestWorkspace
         requestId={requestId}
         mode="page"
+        defaultAgentName={defaultAgentName}
         onRemoved={(removed) => {
           router.push(`/?removed=${encodeURIComponent(removed.reference)}`);
         }}

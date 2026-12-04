@@ -130,8 +130,7 @@ export function CreateRequestModal({
               </h2>
             </div>
             <p className="mt-0.5 text-xs text-slate-500">
-              Starts in <strong>Open</strong> status with a system-generated{' '}
-              <span className="font-mono">RET-XXXX</span> reference.
+              A unique <span className="font-mono">RET-XXXX</span> tracking reference is assigned automatically.
             </p>
           </div>
           <button
