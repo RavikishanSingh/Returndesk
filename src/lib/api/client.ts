@@ -198,6 +198,64 @@ export function removeReturnRequestApi(
   });
 }
 
+export function buildExportCsvUrl(
+  query: Pick<
+    Partial<ListRequestsQuery>,
+    'search' | 'statuses' | 'reasons' | 'sortBy' | 'sortOrder'
+  >
+): string {
+  const qs = buildRequestsQueryString(query);
+  return `/api/requests/export${qs ? `?${qs}` : ''}`;
+}
+
+export async function downloadRequestsCsvApi(
+  query: Pick<
+    Partial<ListRequestsQuery>,
+    'search' | 'statuses' | 'reasons' | 'sortBy' | 'sortOrder'
+  >
+): Promise<string> {
+  const url = buildExportCsvUrl(query);
+  const response = await fetch(url, { cache: 'no-store' });
+
+  if (!response.ok) {
+    let payload: unknown = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    const errObj =
+      payload &&
+      typeof payload === 'object' &&
+      'error' in payload &&
+      payload.error &&
+      typeof payload.error === 'object'
+        ? (payload.error as { code?: string; message?: string })
+        : null;
+    throw new ApiClientError(
+      response.status,
+      errObj?.code ?? `HTTP_${response.status}`,
+      errObj?.message ?? 'Failed to export CSV.'
+    );
+  }
+
+  const blob = await response.blob();
+  const disposition = response.headers.get('content-disposition') ?? '';
+  const match = /filename="([^"]+)"/i.exec(disposition);
+  const filename = match?.[1] ?? 'returndesk-returns.csv';
+
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  URL.revokeObjectURL(objectUrl);
+
+  return filename;
+}
+
 export function extractErrorMessage(err: unknown): {
   code?: string;
   message: string;

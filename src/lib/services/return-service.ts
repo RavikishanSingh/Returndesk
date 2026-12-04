@@ -285,10 +285,9 @@ async function assertNoDuplicateLiveRequest(
   }
 }
 
-export async function listReturnRequests(
-  query: ListRequestsQuery,
-  database: AppDatabase = getDb()
-): Promise<ListReturnRequestsResult> {
+function buildListWhereClause(
+  query: Pick<ListRequestsQuery, 'search' | 'statuses' | 'reasons'>
+): SQL | undefined {
   const conditions: SQL[] = [isNull(returnRequests.removedAt)];
 
   if (query.search) {
@@ -313,28 +312,39 @@ export async function listReturnRequests(
     conditions.push(inArray(returnRequests.reason, query.reasons));
   }
 
-  const whereClause = and(...conditions);
+  return and(...conditions);
+}
 
-  const sortDirection = query.sortOrder === 'asc' ? asc : desc;
-  const primarySortExpr = (() => {
-    switch (query.sortBy) {
-      case 'updatedAt':
-        return sortDirection(returnRequests.updatedAt);
-      case 'reference':
-        return sortDirection(returnRequests.reference);
-      case 'status':
-        return sortDirection(returnRequests.status);
-      case 'customerName':
-        return sortDirection(returnRequests.customerName);
-      case 'refundAmount':
-        return sortDirection(
-          sql<number>`COALESCE(${returnRequests.refundAmountCents}, -1)`
-        );
-      case 'createdAt':
-      default:
-        return sortDirection(returnRequests.createdAt);
-    }
-  })();
+function buildPrimarySortExpr(
+  sortBy: ListRequestsQuery['sortBy'],
+  sortOrder: ListRequestsQuery['sortOrder']
+) {
+  const sortDirection = sortOrder === 'asc' ? asc : desc;
+  switch (sortBy) {
+    case 'updatedAt':
+      return sortDirection(returnRequests.updatedAt);
+    case 'reference':
+      return sortDirection(returnRequests.reference);
+    case 'status':
+      return sortDirection(returnRequests.status);
+    case 'customerName':
+      return sortDirection(returnRequests.customerName);
+    case 'refundAmount':
+      return sortDirection(
+        sql<number>`COALESCE(${returnRequests.refundAmountCents}, -1)`
+      );
+    case 'createdAt':
+    default:
+      return sortDirection(returnRequests.createdAt);
+  }
+}
+
+export async function listReturnRequests(
+  query: ListRequestsQuery,
+  database: AppDatabase = getDb()
+): Promise<ListReturnRequestsResult> {
+  const whereClause = buildListWhereClause(query);
+  const primarySortExpr = buildPrimarySortExpr(query.sortBy, query.sortOrder);
 
   const offset = (query.page - 1) * query.pageSize;
 
@@ -552,6 +562,33 @@ export async function listReturnRequests(
     },
     counts,
   };
+}
+
+export async function exportReturnRequestsForCsv(
+  query: Pick<
+    ListRequestsQuery,
+    'search' | 'statuses' | 'reasons' | 'sortBy' | 'sortOrder'
+  >,
+  database: AppDatabase = getDb()
+): Promise<ReturnRequestSummaryDto[]> {
+  const whereClause = buildListWhereClause(query);
+  const primarySortExpr = buildPrimarySortExpr(query.sortBy, query.sortOrder);
+
+  const rows = await database
+    .select({
+      request: returnRequests,
+      notesCount: sql<number>`(
+        SELECT COUNT(*)::int
+        FROM return_notes
+        WHERE return_notes.request_id = ${returnRequests.id}
+      )`,
+    })
+    .from(returnRequests)
+    .where(whereClause)
+    .orderBy(primarySortExpr, desc(returnRequests.createdAt), desc(returnRequests.id))
+    .limit(5000);
+
+  return rows.map((r) => serializeSummary(r.request, r.notesCount));
 }
 
 export async function getReturnRequestById(

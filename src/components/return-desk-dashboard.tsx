@@ -14,6 +14,7 @@ import {
   Clock,
   Columns2,
   Command,
+  Download,
   Eye,
   Inbox,
   LayoutDashboard,
@@ -34,6 +35,7 @@ import {
   Layers,
 } from 'lucide-react';
 import {
+  downloadRequestsCsvApi,
   extractErrorMessage,
   fetchReturnRequests,
   removeReturnRequestApi,
@@ -163,6 +165,7 @@ export function ReturnDeskDashboard({
   } | null>(null);
   const [notice, setNotice] = useState<string | null>(initialNotice);
   const [busyRowId, setBusyRowId] = useState<string | null>(null);
+  const [exportBusy, setExportBusy] = useState(false);
   const [createOpen, setCreateOpen] = useState(initialCreateOpen);
   const [commandOpen, setCommandOpen] = useState(false);
   const [inspectId, setInspectId] = useState<string | null>(null);
@@ -338,6 +341,26 @@ export function ReturnDeskDashboard({
     clearClientDemoAgent();
     router.push('/login');
     router.refresh();
+  }
+
+  async function handleExportCsv() {
+    setActionError(null);
+    setNotice(null);
+    setExportBusy(true);
+    try {
+      const filename = await downloadRequestsCsvApi({
+        search: debouncedSearch || undefined,
+        statuses: selectedStatuses,
+        reasons: selectedReason ? [selectedReason] : [],
+        sortBy,
+        sortOrder,
+      });
+      setNotice(`Exported matching returns to ${filename}.`);
+    } catch (err) {
+      setActionError(extractErrorMessage(err));
+    } finally {
+      setExportBusy(false);
+    }
   }
 
   async function handleQuickTransition(
@@ -835,6 +858,21 @@ export function ReturnDeskDashboard({
                       >
                         <ArrowDownUp className="h-3.5 w-3.5" />
                         <span className="uppercase">{sortOrder}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={exportBusy}
+                        onClick={() => void handleExportCsv()}
+                        title="Download filtered results as CSV"
+                        aria-label="Export CSV"
+                        className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
+                      >
+                        {exportBusy ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Download className="h-3.5 w-3.5" />
+                        )}
+                        <span className="hidden xl:inline">Export CSV</span>
                       </button>
                     </div>
                   </div>

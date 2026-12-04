@@ -89,7 +89,8 @@ npm test
 ### 3. API Design & Error Semantics
 | Endpoint | Purpose |
 | --- | --- |
-| `GET /api/requests` | Server-side search (`customer`, `email`, `phone`, `order`, `reference`), status & reason filters, sort, pagination, and live desk counts |
+| `GET /api/requests` | Server-side search (`customer`, `email`, `phone`, `order`, `reference`), status & reason filters, sort, pagination, and live desk analytics |
+| `GET /api/requests/export` | Download currently searched/filtered/sorted results directly from PostgreSQL as RFC-4180 CSV |
 | `POST /api/requests` | Create a new return request (always starts `Open`, server generates `RET-XXXX` reference) |
 | `GET /api/requests/:id` | Fetch single non-removed request with chronological notes and audit events |
 | `PATCH /api/requests/:id` | Edit customer/order/item details (refused if decided; explicitly rejects lifecycle fields like `status` or `resolution`) |
@@ -128,7 +129,20 @@ npm test
 2. **Customer contact fields**: `customerEmail` is required and `customerPhone` is optional, keeping API payloads predictable while recording reachable contact info.
 3. **Currency**: Refund amounts are modeled in USD (`refundAmount` in dollars at the API boundary, stored as integer `refund_amount_cents`).
 4. **Sign-In Flow (`/login`)**: Opening `/` or `/requests/[id]` redirects to `/login` when no session cookie is set, providing a 1-click team sign-in (`Priya Nair`, `Marcus Vance`, `Jordan Lee`) whose active agent name is automatically attributed to new notes and status transitions. All `/api/*` endpoints remain directly callable for automated API evaluation.
-5. **What we added beyond core scope**: Automated unit and PostgreSQL/API integration tests (`vitest`), an interactive **Analytics** dashboard (animated KPI count-ups, 14-day inflow & approval SVG trend chart, resolution mix donut, refund impact by reason, and recent activity feed), `⌘K` command palette, Split Desk workbench mode, unified sidebar shell across `/requests/[id]`, and an append-only `return_events` audit timeline.
+5. **What we added beyond core scope**: Automated unit and PostgreSQL/API integration tests (`vitest`), server-generated **CSV Export** (`GET /api/requests/export` with RFC-4180 escaping & formula-injection protection), an interactive **Analytics** dashboard (animated KPI count-ups, 14-day inflow & approval SVG trend chart, resolution mix donut, refund impact by reason, and recent activity feed), `⌘K` command palette, Split Desk workbench mode, unified sidebar shell across `/requests/[id]`, and an append-only `return_events` audit timeline.
+
+---
+
+## Deploying to Netlify
+
+Next.js App Router applications with dynamic pages and API Route Handlers (`/api/requests`, `/api/health`) **must not** be deployed as a static `dist/` export. Netlify uses `netlify.toml` (`command = "npm run build"`, `publish = ".next"`) and its Next.js Runtime (`@netlify/plugin-nextjs`) to deploy SSR pages and API Route Handlers as serverless functions.
+
+1. In Netlify Dashboard → **Add new site** → **Import an existing project** → connect GitHub repo `RavikishanSingh/Returndesk`.
+2. Netlify automatically reads `netlify.toml` (`npm run build` / `.next`).
+3. Under **Site configuration → Environment variables**, add:
+   - `DATABASE_URL` = your Supabase Session Pooler connection string
+   - `DATABASE_SSL` = `true`
+4. Trigger **Deploy site** (or **Clear cache and deploy site**).
 
 ---
 

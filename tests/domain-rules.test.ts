@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { buildCsvDocument, formatCsvCell } from '@/lib/domain/csv';
 import {
   canEditDetails,
   canRemoveRequest,
@@ -202,5 +203,18 @@ describe('Validation, normalization, and currency precision', () => {
     expect(() =>
       parseCsvEnumParam('Open,BogusStatus', RETURN_STATUSES, 'status')
     ).toThrowError(DomainRuleError);
+  });
+
+  it('escapes RFC-4180 CSV cells and neutralizes spreadsheet formula injection', () => {
+    expect(formatCsvCell('Hello, "World"')).toBe('"Hello, ""World"""');
+    expect(formatCsvCell('=SUM(A1:A2)')).toBe("'=SUM(A1:A2)");
+    expect(formatCsvCell('+cmd|calc')).toBe("'+cmd|calc");
+    expect(formatCsvCell(49.99, { isNumeric: true })).toBe('49.99');
+
+    const doc = buildCsvDocument(
+      ['Reference', 'Customer'],
+      [[{ value: 'RET-1001' }, { value: 'Jane, Doe' }]]
+    );
+    expect(doc).toBe('Reference,Customer\r\nRET-1001,"Jane, Doe"\r\n');
   });
 });

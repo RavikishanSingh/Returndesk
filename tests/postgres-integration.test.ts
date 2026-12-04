@@ -18,6 +18,7 @@ import {
   GET as listRequestsRoute,
   POST as createRequestRoute,
 } from '@/app/api/requests/route';
+import { GET as exportRequestsRoute } from '@/app/api/requests/export/route';
 
 const hasLiveDatabase = Boolean(process.env.DATABASE_URL);
 
@@ -329,6 +330,29 @@ describe.skipIf(!hasLiveDatabase)(
         .where(eq(returnRequests.id, id));
       expect(dbRow).toBeDefined();
       expect(dbRow.removedAt).not.toBeNull();
+    });
+
+    it('exports filtered PostgreSQL results as RFC-4180 CSV and rejects invalid filters', async () => {
+      const exportRes = await exportRequestsRoute(
+        new Request(
+          'http://localhost/api/requests/export?status=Approved&reason=Damaged'
+        )
+      );
+      expect(exportRes.status).toBe(200);
+      expect(exportRes.headers.get('content-type')).toContain('text/csv');
+      expect(exportRes.headers.get('content-disposition')).toContain(
+        'returndesk-returns-'
+      );
+
+      const csvText = await exportRes.text();
+      expect(csvText).toContain('Reference,Status,Reason,Resolution');
+      expect(csvText).toContain('Approved,Damaged');
+
+      const badExport = await exportRequestsRoute(
+        new Request('http://localhost/api/requests/export?status=NotAStatus')
+      );
+      expect(badExport.status).toBe(400);
+      expect((await badExport.json()).error.code).toBe('INVALID_QUERY_PARAM');
     });
   }
 );
