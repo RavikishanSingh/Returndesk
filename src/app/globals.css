@@ -13,6 +13,50 @@ body {
   color: #0f172a;
 }
 
+@keyframes fadeInUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes drawStroke {
+  from {
+    stroke-dashoffset: 1000;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes growX {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+.animate-fade-up {
+  animation: fadeInUp 0.45s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.animate-draw-stroke {
+  stroke-dasharray: 1000;
+  stroke-dashoffset: 1000;
+  animation: drawStroke 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-grow-x {
+  transform-origin: left center;
+  animation: growX 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
 /* Crisp custom scrollbars for split workbench and drawers */
 ::-webkit-scrollbar {
   width: 6px;

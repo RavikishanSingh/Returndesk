@@ -87,6 +87,30 @@ export interface ReturnRequestDetailDto extends ReturnRequestSummaryDto {
   events: ReturnEventDto[];
 }
 
+export interface DailyVolumePoint {
+  date: string;
+  label: string;
+  total: number;
+  approved: number;
+}
+
+export interface ReasonMetric {
+  reason: ReturnRequestRow['reason'];
+  count: number;
+  refundCents: number;
+}
+
+export interface RecentActivityItem {
+  id: string;
+  requestId: string;
+  reference: string;
+  customerName: string;
+  eventType: ReturnEventRow['eventType'];
+  actorName: string;
+  summary: string;
+  createdAt: string;
+}
+
 export interface DeskCountsDto {
   total: number;
   open: number;
@@ -95,6 +119,8 @@ export interface DeskCountsDto {
   rejected: number;
   completed: number;
   totalRefundCents: number;
+  avgDecisionHours: number | null;
+  approvalRatePct: number;
   reasons: {
     damaged: number;
     wrongItem: number;
@@ -107,6 +133,9 @@ export interface DeskCountsDto {
     replacement: number;
     storeCredit: number;
   };
+  dailyVolume: DailyVolumePoint[];
+  refundByReason: ReasonMetric[];
+  recentActivity: RecentActivityItem[];
 }
 
 export interface ListReturnRequestsResult {
@@ -309,50 +338,156 @@ export async function listReturnRequests(
 
   const offset = (query.page - 1) * query.pageSize;
 
-  const [countRows, rows, summaryRows] = await Promise.all([
-    database
-      .select({ totalItems: sql<number>`COUNT(*)::int` })
-      .from(returnRequests)
-      .where(whereClause),
-    database
-      .select({
-        request: returnRequests,
-        notesCount: sql<number>`(
-          SELECT COUNT(*)::int
-          FROM return_notes
-          WHERE return_notes.request_id = ${returnRequests.id}
-        )`,
-      })
-      .from(returnRequests)
-      .where(whereClause)
-      .orderBy(primarySortExpr, desc(returnRequests.createdAt), desc(returnRequests.id))
-      .limit(query.pageSize)
-      .offset(offset),
-    database
-      .select({
-        total: sql<number>`COUNT(*)::int`,
-        open: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Open')::int`,
-        inReview: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'In Review')::int`,
-        approved: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Approved')::int`,
-        rejected: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Rejected')::int`,
-        completed: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Completed')::int`,
-        totalRefundCents: sql<number>`COALESCE(SUM(${returnRequests.refundAmountCents}) FILTER (WHERE ${returnRequests.status} IN ('Approved', 'Completed') AND ${returnRequests.resolution} = 'Refund'), 0)::int`,
-        damaged: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Damaged')::int`,
-        wrongItem: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Wrong Item')::int`,
-        sizeIssue: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Size Issue')::int`,
-        notAsDescribed: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Not As Described')::int`,
-        changedMind: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Changed Mind')::int`,
-        refundCount: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.resolution} = 'Refund')::int`,
-        replacementCount: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.resolution} = 'Replacement')::int`,
-        storeCreditCount: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.resolution} = 'Store Credit')::int`,
-      })
-      .from(returnRequests)
-      .where(isNull(returnRequests.removedAt)),
-  ]);
+  const [countRows, rows, summaryRows, dailyRows, reasonAggRows, recentEventRows] =
+    await Promise.all([
+      database
+        .select({ totalItems: sql<number>`COUNT(*)::int` })
+        .from(returnRequests)
+        .where(whereClause),
+      database
+        .select({
+          request: returnRequests,
+          notesCount: sql<number>`(
+            SELECT COUNT(*)::int
+            FROM return_notes
+            WHERE return_notes.request_id = ${returnRequests.id}
+          )`,
+        })
+        .from(returnRequests)
+        .where(whereClause)
+        .orderBy(primarySortExpr, desc(returnRequests.createdAt), desc(returnRequests.id))
+        .limit(query.pageSize)
+        .offset(offset),
+      database
+        .select({
+          total: sql<number>`COUNT(*)::int`,
+          open: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Open')::int`,
+          inReview: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'In Review')::int`,
+          approved: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Approved')::int`,
+          rejected: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Rejected')::int`,
+          completed: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Completed')::int`,
+          totalRefundCents: sql<number>`COALESCE(SUM(${returnRequests.refundAmountCents}) FILTER (WHERE ${returnRequests.status} IN ('Approved', 'Completed') AND ${returnRequests.resolution} = 'Refund'), 0)::int`,
+          avgDecisionHours: sql<number | null>`ROUND(AVG(EXTRACT(EPOCH FROM (${returnRequests.decidedAt} - ${returnRequests.createdAt})) / 3600) FILTER (WHERE ${returnRequests.decidedAt} IS NOT NULL)::numeric, 1)::float`,
+          damaged: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Damaged')::int`,
+          wrongItem: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Wrong Item')::int`,
+          sizeIssue: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Size Issue')::int`,
+          notAsDescribed: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Not As Described')::int`,
+          changedMind: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Changed Mind')::int`,
+          refundCount: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.resolution} = 'Refund')::int`,
+          replacementCount: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.resolution} = 'Replacement')::int`,
+          storeCreditCount: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.resolution} = 'Store Credit')::int`,
+        })
+        .from(returnRequests)
+        .where(isNull(returnRequests.removedAt)),
+      database.execute<{
+        day: string;
+        total: number;
+        approved: number;
+      }>(sql`
+        WITH days AS (
+          SELECT generate_series(
+            DATE_TRUNC('day', NOW() - INTERVAL '13 days'),
+            DATE_TRUNC('day', NOW()),
+            INTERVAL '1 day'
+          ) AS day
+        )
+        SELECT
+          TO_CHAR(days.day, 'YYYY-MM-DD') AS day,
+          COUNT(r.id)::int AS total,
+          COUNT(r.id) FILTER (WHERE r.status IN ('Approved', 'Completed'))::int AS approved
+        FROM days
+        LEFT JOIN return_requests r
+          ON r.removed_at IS NULL
+          AND DATE_TRUNC('day', r.created_at) = days.day
+        GROUP BY days.day
+        ORDER BY days.day ASC
+      `),
+      database
+        .select({
+          reason: returnRequests.reason,
+          count: sql<number>`COUNT(*)::int`,
+          refundCents: sql<number>`COALESCE(SUM(${returnRequests.refundAmountCents}) FILTER (WHERE ${returnRequests.status} IN ('Approved', 'Completed') AND ${returnRequests.resolution} = 'Refund'), 0)::int`,
+        })
+        .from(returnRequests)
+        .where(isNull(returnRequests.removedAt))
+        .groupBy(returnRequests.reason),
+      database
+        .select({
+          id: returnEvents.id,
+          requestId: returnEvents.requestId,
+          reference: returnRequests.reference,
+          customerName: returnRequests.customerName,
+          eventType: returnEvents.eventType,
+          actorName: returnEvents.actorName,
+          summary: returnEvents.summary,
+          createdAt: returnEvents.createdAt,
+        })
+        .from(returnEvents)
+        .innerJoin(returnRequests, eq(returnEvents.requestId, returnRequests.id))
+        .where(isNull(returnRequests.removedAt))
+        .orderBy(desc(returnEvents.createdAt), desc(returnEvents.id))
+        .limit(6),
+    ]);
 
   const totalItems = countRows[0]?.totalItems ?? 0;
   const totalPages = Math.max(1, Math.ceil(totalItems / query.pageSize));
   const rawSummary = summaryRows[0];
+
+  const decidedTotal = rawSummary
+    ? rawSummary.approved + rawSummary.completed + rawSummary.rejected
+    : 0;
+  const approvalRatePct =
+    decidedTotal > 0 && rawSummary
+      ? Math.round(
+          ((rawSummary.approved + rawSummary.completed) / decidedTotal) * 100
+        )
+      : 0;
+
+  const dailyVolume: DailyVolumePoint[] = (dailyRows.rows ?? []).map((row) => {
+    const dt = new Date(`${row.day}T00:00:00Z`);
+    const label = new Intl.DateTimeFormat('en-US', {
+      month: 'short',
+      day: 'numeric',
+      timeZone: 'UTC',
+    }).format(dt);
+    return {
+      date: row.day,
+      label,
+      total: Number(row.total ?? 0),
+      approved: Number(row.approved ?? 0),
+    };
+  });
+
+  const reasonOrder: ReturnRequestRow['reason'][] = [
+    'Damaged',
+    'Wrong Item',
+    'Size Issue',
+    'Not As Described',
+    'Changed Mind',
+  ];
+  const reasonMap = new Map(
+    reasonAggRows.map((r) => [r.reason, r])
+  );
+  const refundByReason: ReasonMetric[] = reasonOrder.map((reason) => {
+    const match = reasonMap.get(reason);
+    return {
+      reason,
+      count: match?.count ?? 0,
+      refundCents: match?.refundCents ?? 0,
+    };
+  });
+
+  const recentActivity: RecentActivityItem[] = recentEventRows.map((ev) => ({
+    id: ev.id,
+    requestId: ev.requestId,
+    reference: ev.reference,
+    customerName: ev.customerName,
+    eventType: ev.eventType,
+    actorName: ev.actorName,
+    summary: ev.summary,
+    createdAt: ev.createdAt.toISOString(),
+  }));
+
   const counts: DeskCountsDto = rawSummary
     ? {
         total: rawSummary.total,
@@ -362,6 +497,8 @@ export async function listReturnRequests(
         rejected: rawSummary.rejected,
         completed: rawSummary.completed,
         totalRefundCents: rawSummary.totalRefundCents,
+        avgDecisionHours: rawSummary.avgDecisionHours,
+        approvalRatePct,
         reasons: {
           damaged: rawSummary.damaged,
           wrongItem: rawSummary.wrongItem,
@@ -374,6 +511,9 @@ export async function listReturnRequests(
           replacement: rawSummary.replacementCount,
           storeCredit: rawSummary.storeCreditCount,
         },
+        dailyVolume,
+        refundByReason,
+        recentActivity,
       }
     : {
         total: 0,
@@ -383,6 +523,8 @@ export async function listReturnRequests(
         rejected: 0,
         completed: 0,
         totalRefundCents: 0,
+        avgDecisionHours: null,
+        approvalRatePct: 0,
         reasons: {
           damaged: 0,
           wrongItem: 0,
@@ -395,6 +537,9 @@ export async function listReturnRequests(
           replacement: 0,
           storeCredit: 0,
         },
+        dailyVolume,
+        refundByReason,
+        recentActivity,
       };
 
   return {

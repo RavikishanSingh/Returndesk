@@ -1,8 +1,7 @@
 'use client';
 
-import { useState, type FormEvent } from 'react';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { Suspense, useState, type FormEvent } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   ArrowRight,
   CheckCircle2,
@@ -20,11 +19,18 @@ import {
 } from '@/lib/auth/demo-session';
 import { CustomerAvatar } from '@/components/status-badge';
 
-export default function DemoLoginPage() {
+function LoginFormContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const nextRaw = searchParams.get('next');
+  const safeNext =
+    nextRaw && nextRaw.startsWith('/') && !nextRaw.startsWith('//')
+      ? nextRaw
+      : '/?signedIn=1';
+
   const [selectedAgent, setSelectedAgent] = useState<DemoAgent>(DEMO_AGENTS[0]);
   const [email, setEmail] = useState(DEMO_AGENTS[0].email);
-  const [password, setPassword] = useState('returndesk-demo-2026');
+  const [password, setPassword] = useState('returndesk-2026');
   const [displayName, setDisplayName] = useState(DEMO_AGENTS[0].name);
   const [signingIn, setSigningIn] = useState(false);
 
@@ -34,10 +40,11 @@ export default function DemoLoginPage() {
     setDisplayName(agent.name);
   }
 
-  function completeDemoLogin(agent: DemoAgent) {
+  function completeLogin(agent: DemoAgent) {
     setSigningIn(true);
     writeClientDemoAgent(agent);
-    router.push('/?signedIn=1');
+    router.push(safeNext);
+    router.refresh();
   }
 
   function handleSubmit(e: FormEvent) {
@@ -48,7 +55,7 @@ export default function DemoLoginPage() {
       (a) => a.email.toLowerCase() === trimmedEmail.toLowerCase()
     );
 
-    completeDemoLogin({
+    completeLogin({
       id: matchedPreset?.id ?? 'custom',
       name: trimmedName,
       email: trimmedEmail,
@@ -69,40 +76,31 @@ export default function DemoLoginPage() {
           className="pointer-events-none absolute -bottom-24 -left-24 h-72 w-72 rounded-full bg-sky-500/10 blur-3xl"
         />
 
-        <div className="relative z-10 flex items-center justify-between">
-          <Link href="/" className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-amber-500 text-slate-950 shadow-md shadow-amber-500/20">
-              <RotateCcw className="h-5 w-5 stroke-[2.25]" />
-            </div>
-            <div>
-              <span className="text-lg font-bold tracking-tight text-white">
-                ReturnDesk
-              </span>
-              <span className="block text-[11px] text-slate-400">
-                Support Operations
-              </span>
-            </div>
-          </Link>
-
-          <Link
-            href="/"
-            className="rounded-lg border border-slate-700/80 bg-slate-900 px-3 py-1.5 text-xs font-medium text-slate-300 transition hover:border-slate-500 hover:text-white"
-          >
-            Back to Desk
-          </Link>
+        <div className="relative z-10 flex items-center gap-2.5">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-amber-400 to-amber-500 text-slate-950 shadow-md shadow-amber-500/20">
+            <RotateCcw className="h-5 w-5 stroke-[2.25]" />
+          </div>
+          <div>
+            <span className="text-lg font-bold tracking-tight text-white">
+              ReturnDesk
+            </span>
+            <span className="block text-[11px] text-slate-400">
+              Support Operations
+            </span>
+          </div>
         </div>
 
         <div className="relative z-10 my-10 space-y-6 lg:my-0">
           <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/30 bg-amber-400/10 px-3 py-1 text-xs font-medium text-amber-300">
             <Sparkles className="h-3.5 w-3.5" />
-            <span>Interactive Demo Workspace</span>
+            <span>Returns &amp; Refunds Command Center</span>
           </div>
 
           <h1 className="text-3xl font-bold tracking-tight text-white sm:text-4xl">
-            Resolve returns, replacements &amp; refunds with zero guesswork.
+            Resolve returns, replacements &amp; refunds with full clarity.
           </h1>
           <p className="max-w-md text-sm leading-relaxed text-slate-300">
-            Pick a support agent profile to enter the operations desk. Every status transition, approval decision, and customer note is automatically attributed to your active session.
+            Sign in to access the live operations dashboard, review customer requests, issue refunds or replacements, and track team performance.
           </p>
 
           <div className="grid grid-cols-1 gap-3 pt-2 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3">
@@ -118,10 +116,10 @@ export default function DemoLoginPage() {
             <div className="rounded-xl border border-white/10 bg-white/5 p-3.5">
               <CheckCircle2 className="h-4 w-4 text-amber-400" />
               <p className="mt-2 text-xs font-semibold text-white">
-                Clean Triage Flow
+                Live Analytics
               </p>
               <p className="mt-0.5 text-[11px] text-slate-400">
-                Split-pane workbench, quick search &amp; stage filters.
+                14-day inflow charts, approval rates &amp; refund exposure.
               </p>
             </div>
             <div className="rounded-xl border border-white/10 bg-white/5 p-3.5">
@@ -137,7 +135,7 @@ export default function DemoLoginPage() {
         </div>
 
         <p className="relative z-10 text-xs text-slate-500">
-          ReturnDesk Operations Suite · Demo environment preloaded with sample store orders
+          ReturnDesk Operations Suite · Support Team Workspace
         </p>
       </div>
 
@@ -149,14 +147,13 @@ export default function DemoLoginPage() {
               Sign in to ReturnDesk
             </h2>
             <p className="mt-1 text-xs text-slate-500">
-              Choose a quick demo persona or sign in with the pre-filled demo credentials.
+              Select a support team account or sign in with the pre-filled credentials below.
             </p>
           </div>
 
-          {/* 1-Click Persona Selector */}
           <div className="mt-5">
             <span className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
-              Demo Team Personas
+              Team Accounts
             </span>
             <div className="mt-2 space-y-2">
               {DEMO_AGENTS.map((agent) => {
@@ -198,16 +195,19 @@ export default function DemoLoginPage() {
             </div>
           </div>
 
-          <form onSubmit={handleSubmit} className="mt-5 space-y-3.5 border-t border-slate-100 pt-5">
+          <form
+            onSubmit={handleSubmit}
+            className="mt-5 space-y-3.5 border-t border-slate-100 pt-5"
+          >
             <div>
               <label
-                htmlFor="demo-agent-name"
+                htmlFor="agent-name"
                 className="mb-1 block text-xs font-medium text-slate-700"
               >
-                Agent Display Name
+                Agent Name
               </label>
               <input
-                id="demo-agent-name"
+                id="agent-name"
                 type="text"
                 required
                 value={displayName}
@@ -218,7 +218,7 @@ export default function DemoLoginPage() {
 
             <div>
               <label
-                htmlFor="demo-email"
+                htmlFor="agent-email"
                 className="mb-1 block text-xs font-medium text-slate-700"
               >
                 Work Email
@@ -226,7 +226,7 @@ export default function DemoLoginPage() {
               <div className="relative">
                 <Mail className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
-                  id="demo-email"
+                  id="agent-email"
                   type="email"
                   required
                   value={email}
@@ -238,15 +238,15 @@ export default function DemoLoginPage() {
 
             <div>
               <label
-                htmlFor="demo-password"
+                htmlFor="agent-password"
                 className="mb-1 block text-xs font-medium text-slate-700"
               >
-                Demo Password
+                Password
               </label>
               <div className="relative">
                 <Lock className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
                 <input
-                  id="demo-password"
+                  id="agent-password"
                   type="password"
                   required
                   value={password}
@@ -261,12 +261,20 @@ export default function DemoLoginPage() {
               disabled={signingIn}
               className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-[#0b0f19] px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-slate-800 disabled:opacity-60"
             >
-              <span>{signingIn ? 'Entering Desk…' : 'Sign in to Dashboard'}</span>
+              <span>{signingIn ? 'Signing in…' : 'Sign in to Dashboard'}</span>
               <ArrowRight className="h-4 w-4 text-amber-400" />
             </button>
           </form>
         </div>
       </div>
     </div>
+  );
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<div className="min-h-screen bg-[#f3f5f8]" />}>
+      <LoginFormContent />
+    </Suspense>
   );
 }

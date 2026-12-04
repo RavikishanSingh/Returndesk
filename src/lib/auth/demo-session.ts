@@ -29,6 +29,17 @@ export const DEMO_AGENTS: readonly DemoAgent[] = [
 export const DEFAULT_DEMO_AGENT: DemoAgent = DEMO_AGENTS[0];
 export const DEMO_AGENT_COOKIE = 'returndesk_agent';
 
+export function hasDemoAgentCookie(rawValue?: string | null): boolean {
+  if (!rawValue) return false;
+  try {
+    const decoded = decodeURIComponent(rawValue);
+    const parsed = JSON.parse(decoded) as Partial<DemoAgent>;
+    return Boolean(parsed.name && parsed.email);
+  } catch {
+    return false;
+  }
+}
+
 export function parseDemoAgentCookie(rawValue?: string | null): DemoAgent {
   if (!rawValue) return DEFAULT_DEMO_AGENT;
   try {
@@ -43,7 +54,7 @@ export function parseDemoAgentCookie(rawValue?: string | null): DemoAgent {
       };
     }
   } catch {
-    // Fall back to default demo persona
+    // Fall back to default persona
   }
   return DEFAULT_DEMO_AGENT;
 }

@@ -1,7 +1,9 @@
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
 import { RequestDetailView } from "@/components/request-detail-view";
 import {
   DEMO_AGENT_COOKIE,
+  hasDemoAgentCookie,
   parseDemoAgentCookie,
 } from "@/lib/auth/demo-session";
 
@@ -15,7 +17,13 @@ export default async function RequestDetailPage({
   params,
 }: RequestDetailPageProps) {
   const [{ id }, cookieStore] = await Promise.all([params, cookies()]);
-  const agent = parseDemoAgentCookie(cookieStore.get(DEMO_AGENT_COOKIE)?.value);
+  const rawCookie = cookieStore.get(DEMO_AGENT_COOKIE)?.value;
 
-  return <RequestDetailView requestId={id} defaultAgentName={agent.name} />;
+  if (!hasDemoAgentCookie(rawCookie)) {
+    redirect(`/login?next=${encodeURIComponent(`/requests/${id}`)}`);
+  }
+
+  const agent = parseDemoAgentCookie(rawCookie);
+
+  return <RequestDetailView requestId={id} activeAgent={agent} />;
 }
