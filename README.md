@@ -1,151 +1,258 @@
 # ReturnDesk
 
-A full-stack customer returns and replacements operations desk built with **Next.js (App Router)**, **TypeScript**, **Tailwind CSS**, **Drizzle ORM**, and **PostgreSQL**.
+A full-stack customer returns, replacements, and refund operations desk built with **Next.js 16 (App Router)**, **React 19**, **TypeScript**, **Tailwind CSS**, **Drizzle ORM**, and **PostgreSQL**.
 
-> **Repository:** [https://github.com/RavikishanSingh/Returndesk](https://github.com/RavikishanSingh/Returndesk)  
-> **Live Deployment:** _Pending deployment (Netlify deployment ready once Netlify account is connected)_
+- **GitHub Repository:** [https://github.com/RavikishanSingh/Returndesk](https://github.com/RavikishanSingh/Returndesk)
+- **Live Deployed App:** _Pending Netlify build confirmation — deploy instructions below (and add the live URL here & in the GitHub repository About description once published)_
+
+---
+
+## Table of Contents
+
+1. [Quick Start (Clean Machine)](#quick-start-clean-machine)
+2. [Database Setup & Seed Script](#database-setup--seed-script)
+3. [Project Structure](#project-structure)
+4. [Data Model & PostgreSQL Constraints](#data-model--postgresql-constraints)
+5. [Business Rules Matrix (Server-Enforced)](#business-rules-matrix-server-enforced)
+6. [REST API Reference](#rest-api-reference)
+7. [Design Decisions & Alternatives Not Chosen](#design-decisions--alternatives-not-chosen)
+8. [Frontend Highlights & What Was Added Beyond Core Scope](#frontend-highlights--what-was-added-beyond-core-scope)
+9. [Assumptions & Scope Boundaries](#assumptions--scope-boundaries)
+10. [Deploying to Netlify](#deploying-to-netlify)
+11. [Time Spent](#time-spent)
 
 ---
 
 ## Quick Start (Clean Machine)
 
-### 1. Prerequisites
-- **Node.js** 20+ (tested on Node v22.17.0) and **npm** 10+
-- A **PostgreSQL** 15+ database (e.g. Supabase, Neon, or local Postgres)
+### Prerequisites
+- **Node.js** `20+` (developed and verified on Node `v22.17.0`) and **npm** `10+`
+- A **PostgreSQL** `15+` database (Supabase, Neon, Docker, or local Postgres)
 
-### 2. Install dependencies
+### 1. Clone & install
 ```bash
+git clone https://github.com/RavikishanSingh/Returndesk.git
+cd Returndesk
 npm install
 ```
 
-### 3. Configure environment variables
-Copy `.env.example` to `.env` and fill in your PostgreSQL connection string:
+### 2. Configure environment variables
+Copy `.env.example` to `.env` and provide your PostgreSQL connection string:
 ```bash
 cp .env.example .env
 ```
 
 ```env
-DATABASE_URL="postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:6543/postgres"
+DATABASE_URL="postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres"
 DATABASE_SSL="true"
 ```
 
-> **Note:** Set `DATABASE_SSL="false"` only if connecting to a local PostgreSQL server without TLS.
+> Set `DATABASE_SSL="false"` only if connecting to a local PostgreSQL server without TLS. Never commit `.env`.
 
-### 4. Create database schema from empty
-Apply the SQL migration in `drizzle/0000_serious_roland_deschain.sql`:
+### 3. Apply database schema & seed data
 ```bash
 npm run db:migrate
-```
-
-### 5. Seed sample data
-Populate the database with **35 active requests** spread across all 5 statuses (`Open`, `In Review`, `Approved`, `Rejected`, `Completed`) and all 5 return reasons, plus ordered agent notes and 1 historical soft-removed record:
-```bash
 npm run db:seed
 ```
-To wipe and reseed from scratch:
-```bash
-npm run db:seed:reset
-```
 
-### 6. Run the app
+### 4. Start the application
 ```bash
 npm run dev
 ```
-Open [http://localhost:3000](http://localhost:3000).
+Open [http://localhost:3000](http://localhost:3000). Opening `/` redirects to `/login` for 1-click team sign-in (`Priya Nair`, `Marcus Vance`, or `Jordan Lee`) and enters the pre-seeded workspace.
 
-For production build & start:
+For production mode:
 ```bash
 npm run build
 npm start
 ```
 
-### 7. Run checks & tests
+### 5. Run verification checks & tests
 ```bash
 npm run typecheck
 npm run lint
 npm test
 ```
-> When `DATABASE_URL` is configured in `.env`, `npm test` runs both pure domain-rule unit tests (`tests/domain-rules.test.ts`) and live PostgreSQL + API route handler integration tests (`tests/postgres-integration.test.ts`).
 
 ---
 
-## Architecture & Design Decisions
+## Database Setup & Seed Script
 
-### 1. Database Schema (`src/db/schema.ts` & `drizzle/0000_serious_roland_deschain.sql`)
-- **`return_requests`**: Stores customer contact info, order number, item name/SKU, unit quantity, reason enum, status enum, optional resolution enum, integer `refund_amount_cents`, decision/completion/removal timestamps, and audit timestamps.
-- **`return_notes`**: Append-only table referencing `return_requests.id` with `ON DELETE restrict`. Notes have no update or delete endpoints (`PATCH`/`PUT`/`DELETE` return `405`).
-- **`return_events`**: Append-only status and audit timeline tracking request creation, detail edits, status transitions, notes added, and soft removals.
-- **System-generated human-readable references**: Backed by a PostgreSQL sequence (`return_request_ref_seq` starting at `1001`) with column default `'RET-' || nextval('return_request_ref_seq')::text` and a `UNIQUE` constraint. Using a database sequence avoids race conditions and keeps references consistent between the app and seed script.
-- **Integer cents (`refund_amount_cents`)**: Financial amounts are stored as integer cents rather than floating-point numbers to eliminate rounding errors, and converted to/from 2-decimal currency values in `src/lib/domain/returns.ts`.
-- **Database-level invariants**:
-  - `chk_quantity_positive`: `quantity >= 1`
-  - `chk_approval_resolution_consistency`: enforces Rule 2 directly in PostgreSQL (`Open`/`In Review`/`Rejected` must have `NULL` resolution & refund; `Approved`/`Completed` must have a resolution, with `refund_amount_cents > 0` iff `resolution = 'Refund'`).
-  - `uq_live_request_order_item`: partial unique index on `(LOWER(TRIM(order_number)), LOWER(TRIM(item_name))) WHERE status IN ('Open', 'In Review', 'Approved') AND removed_at IS NULL`, enforcing Rule 3 even under concurrent writes.
+| Script | Command | Purpose |
+| --- | --- | --- |
+| `npm run db:generate` | `drizzle-kit generate` | Generates SQL migrations from `src/db/schema.ts` into `drizzle/` |
+| `npm run db:migrate` | `tsx src/db/migrate.ts` | Applies `drizzle/0000_serious_roland_deschain.sql` from an empty database |
+| `npm run db:seed` | `tsx src/db/seed.ts` | Populates a clean DB with **36 rows** (`35` active across all 5 statuses & 5 reasons, `1` historical soft-removed), ordered notes, and audit events |
+| `npm run db:seed:reset` | `tsx src/db/seed.ts --reset` | Truncates tables, resets `return_request_ref_seq` to `1001`, and reseeds cleanly (works identically across Windows PowerShell, macOS, and Linux) |
 
-### 2. Query Layer Choice (Drizzle ORM + `pg`)
-- Chose **Drizzle ORM (`drizzle-orm/node-postgres`)** over Prisma or raw string concatenation so every SQL query—including `ILIKE` search, multi-filter predicates, sorting, `LIMIT`/`OFFSET` pagination, `SELECT ... FOR UPDATE` row locking inside transactions, and `COUNT(*) FILTER` KPI aggregation—is explicit, parameterized, and easy to inspect.
-- All list search, status/reason filtering, sorting, and paging happen in PostgreSQL (`src/lib/services/return-service.ts`), never in browser memory.
+> `npm run db:seed` safely skips if rows already exist; use `npm run db:seed:reset` whenever you want a fresh baseline.
 
-### 3. API Design & Error Semantics
-| Endpoint | Purpose |
-| --- | --- |
-| `GET /api/requests` | Server-side search (`customer`, `email`, `phone`, `order`, `reference`), status & reason filters, sort, pagination, and live desk analytics |
-| `GET /api/requests/export` | Download currently searched/filtered/sorted results directly from PostgreSQL as RFC-4180 CSV |
-| `POST /api/requests` | Create a new return request (always starts `Open`, server generates `RET-XXXX` reference) |
-| `GET /api/requests/:id` | Fetch single non-removed request with chronological notes and audit events |
-| `PATCH /api/requests/:id` | Edit customer/order/item details (refused if decided; explicitly rejects lifecycle fields like `status` or `resolution`) |
-| `DELETE /api/requests/:id` | Soft-remove from desk (`removed_at = NOW()`; only legal for `Open` or `Rejected`) |
-| `POST /api/requests/:id/transition` | Execute state transition (`Open -> In Review -> Approved/Rejected`, `Approved -> Completed`) with Rule 2 validation |
-| `POST /api/requests/:id/notes` | Append a note at any active stage (`PATCH`/`PUT`/`DELETE` return `405`) |
-| `GET /api/health` | Database connectivity probe |
+---
 
-- **Dedicated `/transition` endpoint vs overloading `PATCH`**: Separating detail edits (`PATCH /api/requests/:id`) from lifecycle transitions (`POST /api/requests/:id/transition`) makes Rule 4 (locked details once decided) and Rule 2 (approval resolution invariants) unambiguous, and prevents clients from attempting to bypass workflow transitions via `PATCH`.
-- **Consistent machine-readable error envelope**: Every refusal returns an appropriate HTTP status (`400` malformed JSON/schema/query params, `404` missing or soft-removed record, `405` immutable notes mutation, `409` illegal state transition / duplicate live request / locked record / ineligible removal, `422` approval resolution/refund invariant violation) with:
-  ```json
-  {
-    "error": {
-      "code": "INVALID_STATUS_TRANSITION",
-      "message": "Cannot transition request from 'Open' to 'Completed'. Allowed next status: In Review.",
-      "details": { "currentStatus": "Open", "requestedStatus": "Completed", "allowedTransitions": ["In Review"] }
+## Project Structure
+
+```text
+drizzle/
+  0000_serious_roland_deschain.sql   # Full DDL: enums, sequence, tables, CHECKs, partial unique index
+src/
+  app/
+    api/
+      health/route.ts                # PostgreSQL connectivity check
+      requests/route.ts              # GET (SQL search/filter/sort/paging + analytics), POST (create)
+      requests/export/route.ts       # GET RFC-4180 CSV export using shared SQL filters & sorting
+      requests/[id]/route.ts         # GET detail, PATCH editable details, DELETE soft-remove
+      requests/[id]/transition/route.ts  # POST lifecycle transition + Rule 2 approval validation
+      requests/[id]/notes/route.ts   # POST append-only note (PATCH/PUT/DELETE return 405)
+    login/page.tsx                   # Team sign-in screen (/login)
+    requests/[id]/page.tsx           # Single request workspace inside shared AppSidebar shell
+    page.tsx                         # Main Dashboard / Analytics / Returns Desk entry
+  components/
+    analytics-dashboard.tsx          # Animated KPIs, 14-day SVG inflow chart, resolution donut, activity feed
+    app-sidebar.tsx                  # Shared obsidian navigation rail across / and /requests/[id]
+    command-palette.tsx              # Cmd/Ctrl+K live search & quick commands
+    create-request-modal.tsx         # Raise Return Request modal with surfaced server errors
+    request-detail-view.tsx          # Detail page wrapper inside shared AppSidebar
+    request-workspace.tsx            # Reusable detail/edit/workflow/notes/timeline workspace (page/drawer/split)
+    return-desk-dashboard.tsx        # Main desk orchestrator (Table, Split Desk, mobile cards, CSV export)
+    status-badge.tsx                 # Status/Reason/Resolution pills, avatars, copyable ref, formatters
+  db/
+    index.ts                         # Lazy singleton pg.Pool (SSL + keep-alive + error listener) & Drizzle client
+    migrate.ts                       # Programmatic SQL migration runner
+    schema.ts                        # Drizzle PostgreSQL schema, CHECKs, sequence, and indexes
+    seed.ts                          # 36-row clean-start seed script
+  lib/
+    api/
+      client.ts                      # Typed fetch client (never swallows errors) + CSV blob download helper
+      errors.ts                      # Consistent JSON error envelope, UUID check, PG error mapping
+    auth/
+      demo-session.ts                # Team persona cookie helpers (UI session attribution only)
+    domain/
+      csv.ts                         # RFC-4180 CSV serializer with formula-injection neutralization
+      returns.ts                     # Single source of truth: enums, state machine, Zod schemas, cents math
+    services/
+      return-service.ts              # Transactional Drizzle/SQL operations with row locking (FOR UPDATE)
+tests/
+  domain-rules.test.ts               # 13 unit tests for state machine, Rule 2, Rule 4/5 predicates, CSV escaping
+  postgres-integration.test.ts       # 4 live PostgreSQL + API route integration tests across all 5 rules & CSV
+```
+
+---
+
+## Data Model & PostgreSQL Constraints
+
+1. **`return_requests`**:
+   - Primary key `id` (`uuid`), unique human-readable `reference` (`RET-1001`, `RET-1002`, ...) generated by PostgreSQL sequence `return_request_ref_seq` (`START WITH 1001`) so concurrent inserts never collide and seeded rows advance the sequence automatically.
+   - Customer & order metadata: `customer_name`, `customer_email`, `customer_phone` (nullable), `order_number`, `item_name`, `item_sku` (nullable), `quantity` (`CHECK (quantity >= 1)`), `reason` (`return_reason` enum), `issue_description`.
+   - Lifecycle & financial columns: `status` (`return_status` enum, default `'Open'`), `resolution` (`return_resolution` enum), `refund_amount_cents` (`integer`, avoiding floating-point precision loss), `decided_at`, `completed_at`, `removed_at`, `created_at`, `updated_at`.
+   - **Database `CHECK` (`chk_approval_resolution_consistency`)**:
+     - `Open`, `In Review`, `Rejected` must have `resolution IS NULL AND refund_amount_cents IS NULL`.
+     - `Approved`, `Completed` must have `resolution IS NOT NULL`, with `refund_amount_cents > 0` when `resolution = 'Refund'` and `refund_amount_cents IS NULL` for `Replacement` / `Store Credit`.
+   - **Partial Unique Index (`uq_live_request_order_item`)**:
+     - `UNIQUE ON (LOWER(TRIM(order_number)), LOWER(TRIM(item_name))) WHERE status IN ('Open', 'In Review', 'Approved') AND removed_at IS NULL`
+     - Guarantees Rule 3 at the database level even under concurrent requests and differing whitespace/casing.
+   - **Partial B-Tree Indexes**: `idx_requests_active_status_created`, `idx_requests_active_reason`, `idx_requests_active_order` (`WHERE removed_at IS NULL`).
+
+2. **`return_notes`** (append-only):
+   - Foreign key `request_id` → `return_requests.id` with `ON DELETE restrict`.
+   - Indexed on `(request_id, created_at)` for chronological ordering.
+
+3. **`return_events`** (append-only audit timeline):
+   - Records `created`, `status_changed`, `details_updated`, `note_added`, and `removed` events with `from_status`, `to_status`, `actor_name`, `summary`, and `metadata` (`jsonb`).
+
+---
+
+## Business Rules Matrix (Server-Enforced)
+
+Every rule lives canonically in [`src/lib/domain/returns.ts`](src/lib/domain/returns.ts) and is enforced transactionally in [`src/lib/services/return-service.ts`](src/lib/services/return-service.ts) with `SELECT ... FOR UPDATE` row locking:
+
+| Rule | Requirement | Enforcement | HTTP Status & Error Code |
+| --- | --- | --- | --- |
+| **1. Status Flow** | Only `Open → In Review → Approved → Completed` and `Open → In Review → Rejected`; terminal states cannot move | `validateTransition()` + `ALLOWED_TRANSITIONS` map | `409` `INVALID_STATUS_TRANSITION` |
+| **2. Approval Resolution** | `Approved` requires `Refund` (`refundAmount > 0`), `Replacement` (no refund), or `Store Credit` (no refund) | `validateTransition()` + PostgreSQL `chk_approval_resolution_consistency` | `422` `RESOLUTION_REQUIRED` / `REFUND_AMOUNT_REQUIRED` / `REFUND_AMOUNT_FORBIDDEN` / `RESOLUTION_ONLY_FOR_APPROVAL` |
+| **3. One Live Request / Item** | Refuse new/edited duplicate live request for same `(orderNumber, itemName)` until earlier one is `Rejected`, `Completed`, or removed | `assertNoDuplicateLiveRequest()` + partial unique index `uq_live_request_order_item` (`23505` mapped cleanly) | `409` `DUPLICATE_LIVE_REQUEST` |
+| **4. Locked Once Decided** | Customer & item details cannot be edited in `Approved`, `Rejected`, or `Completed`; notes allowed at any stage | `canEditDetails()` check inside `updateReturnRequest()`; `PATCH` rejects lifecycle fields | `409` `REQUEST_LOCKED`, `400` `LIFECYCLE_FIELD_NOT_EDITABLE` (notes: `405` on `PATCH`/`PUT`/`DELETE`) |
+| **5. Soft Removal** | Never destroys DB rows; hides from list & returns `404` on fetch; legal only for `Open` or `Rejected` | `canRemoveRequest()` check sets `removed_at = NOW()`; `ON DELETE restrict` protects history | `409` `REMOVAL_NOT_ALLOWED`, `404` `REQUEST_NOT_FOUND` |
+
+---
+
+## REST API Reference
+
+All failures return a consistent, machine-readable JSON envelope (never `200` with an error buried inside, never HTML error pages):
+
+```json
+{
+  "error": {
+    "code": "INVALID_STATUS_TRANSITION",
+    "message": "Cannot transition request from 'Open' to 'Completed'. Allowed next status: In Review.",
+    "details": {
+      "currentStatus": "Open",
+      "requestedStatus": "Completed",
+      "allowedTransitions": ["In Review"]
     }
   }
-  ```
+}
+```
 
-### 4. Shared Domain Rules (`src/lib/domain/returns.ts`)
-- Status enums, reason enums, resolution enums, transition state machine (`ALLOWED_TRANSITIONS`), edit/removal predicates (`canEditDetails`, `canRemoveRequest`), currency conversion, and Zod validation schemas live in one canonical module shared by services, route handlers, frontend components, and tests—avoiding duplicated validation logic.
-
-### 5. Frontend UX
-- **At-a-glance status & KPI overview**: Semantic status pills and a clickable status summary bar.
-- **Legal actions only**: Both the list quick actions and `/requests/[id]` detail view derive offered controls directly from `allowedTransitions`, `canEdit`, and `canRemove`.
-- **Debounced search**: 350ms debounce with `AbortController` cancellation so keystrokes never spam the API or race out-of-order responses.
-- **Explicit loading, empty, and error states**: Skeleton placeholders, filter-aware empty states, and visible server error banners surfacing exact `error.message` and `error.code`.
-- **Responsive down to 375px**: Desktop data table (`md:block`) switches to stacked mobile cards (`md:hidden`) without horizontal overflow.
+| Method & Path | Purpose | Success | Notes |
+| --- | --- | --- | --- |
+| `GET /api/health` | Database connectivity probe | `200` | Returns `503` JSON if DB unreachable |
+| `GET /api/requests` | Search (`search`), filter (`status`, `reason`), sort (`sortBy`, `sortOrder`), paginate (`page`, `pageSize`), plus SQL-aggregated `counts` & analytics | `200` | Rejects unknown enum/sort params with `400 INVALID_QUERY_PARAM` |
+| `GET /api/requests/export` | Streams filtered/sorted active requests as RFC-4180 CSV | `200` | Uses same SQL query builder as `GET /api/requests`; neutralizes formula injection |
+| `POST /api/requests` | Raises a new request (`Open` status, DB-generated `RET-XXXX`) | `201` | Refuses client-supplied `reference` (`400`) or non-`Open` `status` (`422`) |
+| `GET /api/requests/:id` | Fetches single active request with chronological `notes` and `events` | `200` | Returns `400` on invalid UUID, `404` if missing or soft-removed |
+| `PATCH /api/requests/:id` | Edits customer/order/item details while `Open` or `In Review` | `200` | Refuses decided requests (`409`), duplicate collisions (`409`), or lifecycle fields (`400`) |
+| `DELETE /api/requests/:id` | Soft-removes `Open` or `Rejected` requests (`removed_at = NOW()`) | `200` | Refuses `In Review` / `Approved` / `Completed` (`409`); record stays in PostgreSQL |
+| `POST /api/requests/:id/transition` | Transitions status (`toStatus`, optional `resolution`, `refundAmount`, `note`, `actorName`) | `200` | Enforces Rules 1 & 2 transactionally |
+| `POST /api/requests/:id/notes` | Appends an immutable note at any active lifecycle stage | `201` | `PATCH` / `PUT` / `DELETE` return `405 NOTES_IMMUTABLE` |
 
 ---
 
-## Assumptions & Trade-offs
+## Design Decisions & Alternatives Not Chosen
 
-1. **Rule 3 uniqueness key & removal interaction**: Uniqueness of live requests is checked case-insensitively on trimmed `(orderNumber, itemName)` across active requests in `Open`, `In Review`, or `Approved` status (`removed_at IS NULL`). If a previous request for that order/item is `Rejected`, `Completed`, or soft-removed from `Open`, a new request for that order/item is allowed.
-2. **Customer contact fields**: `customerEmail` is required and `customerPhone` is optional, keeping API payloads predictable while recording reachable contact info.
-3. **Currency**: Refund amounts are modeled in USD (`refundAmount` in dollars at the API boundary, stored as integer `refund_amount_cents`).
-4. **Sign-In Flow (`/login`)**: Opening `/` or `/requests/[id]` redirects to `/login` when no session cookie is set, providing a 1-click team sign-in (`Priya Nair`, `Marcus Vance`, `Jordan Lee`) whose active agent name is automatically attributed to new notes and status transitions. All `/api/*` endpoints remain directly callable for automated API evaluation.
-5. **What we added beyond core scope**: Automated unit and PostgreSQL/API integration tests (`vitest`), server-generated **CSV Export** (`GET /api/requests/export` with RFC-4180 escaping & formula-injection protection), an interactive **Analytics** dashboard (animated KPI count-ups, 14-day inflow & approval SVG trend chart, resolution mix donut, refund impact by reason, and recent activity feed), `⌘K` command palette, Split Desk workbench mode, unified sidebar shell across `/requests/[id]`, and an append-only `return_events` audit timeline.
+- **Drizzle ORM (`pg`) vs Prisma / Raw String SQL**: Chose Drizzle ORM over Prisma so SQL expressions—parameterized `ILIKE` search, `COUNT(*) FILTER`, `generate_series` daily inflow aggregation, `LIMIT`/`OFFSET` pagination, and `SELECT ... FOR UPDATE` locks—stay transparent and directly inspectable without schema-engine codegen overhead. Chose Drizzle over un-typed raw SQL strings to keep DTO mapping and column refs type-safe.
+- **Dedicated `POST /transition` Endpoint vs Overloading `PATCH`**: Separating detail edits (`PATCH /api/requests/:id`) from lifecycle transitions (`POST /api/requests/:id/transition`) prevents clients from accidentally or maliciously bypassing Rule 1/Rule 2/Rule 4 through partial updates, and makes HTTP status semantics (`409` conflict vs `422` approval invariant) unmistakable.
+- **Integer Cents (`refund_amount_cents`) vs `FLOAT`/`DECIMAL`**: Storing cents as integers in PostgreSQL avoids binary floating-point rounding bugs while accepting clean decimal `refundAmount` values (`49.99`, max 2 decimals) at the JSON API boundary.
+- **Single Source of Truth (`src/lib/domain/returns.ts`)**: Shared Zod schemas, transition tables, edit/removal predicates, and currency helpers are imported by services, route handlers, frontend components, and tests—eliminating duplicated validation logic.
+- **Soft Delete (`removed_at`) + `ON DELETE restrict` vs Hard `DELETE`**: Guarantees taken-off-desk tickets never vanish from PostgreSQL, preserves all notes and audit events, and forces every query to respect `removed_at IS NULL`.
+- **Single-Repo Next.js Route Handlers vs Separate Express Microservice**: Keeps frontend, shared TypeScript domain validation, and API handlers in one cohesive codebase that deploys cleanly with zero CORS complexity.
+
+---
+
+## Frontend Highlights & What Was Added Beyond Core Scope
+
+- **Core Desk Requirements**: At-a-glance status badges, legal-actions-only buttons (both in list rows and detail view), 350ms debounced search with `AbortController`, skeleton loading / empty / retry error states, surfaced server error banners, and responsive layouts verified down to `375px` width.
+- **Added Beyond Core Scope**:
+  1. **Animated Analytics Dashboard (`Analytics` & `Dashboard` views)**: SQL-computed count-up KPIs (`Active Returns`, `Approval Rate`, `Avg Decision Time`, `Refund Exposure`), interactive 14-day inflow & approval SVG area chart, resolution mix donut, reason refund-impact bars, and recent activity feed.
+  2. **Split Desk Workbench & Slide-Over Inspector**: Inspect and work requests side-by-side (`Split Desk` on `xl+`) or in a slide-over drawer (`Inspect`), alongside the full `/requests/[id]` detail page sharing the same obsidian sidebar shell.
+  3. **Command Palette (`Ctrl+K` / `⌘K`) & Keyboard Shortcuts**: `/` focuses search, `N` opens New Return Request, `Escape` closes drawers/modals.
+  4. **Server-Generated CSV Export**: Downloads filtered/sorted active requests from PostgreSQL via `GET /api/requests/export`.
+  5. **Non-API-Blocking Sign-In (`/login`)**: Opening `/` or `/requests/[id]` directs users to a 1-click team sign-in screen attributing notes & transitions to the active agent, while `/api/*` remains open for direct API evaluation.
+  6. **Automated Unit & Live PostgreSQL Integration Suite**: `17` tests (`tests/domain-rules.test.ts` + `tests/postgres-integration.test.ts`).
+
+---
+
+## Assumptions & Scope Boundaries
+
+1. **Rule 3 uniqueness key & soft removal**: Live request uniqueness is checked case-insensitively on trimmed `(orderNumber, itemName)` across non-removed requests in `Open`, `In Review`, or `Approved`. Once `Rejected`, `Completed`, or removed (`removed_at IS NOT NULL`), a new request for that order & item is permitted.
+2. **Customer reachability**: `customerEmail` is required and `customerPhone` is optional.
+3. **Currency**: Refund amounts are modeled in USD (`$`).
+4. **Authentication boundary**: `/login` provides lightweight team persona attribution via cookie (`returndesk_agent`) for the UI; ReturnDesk business data is stored strictly in PostgreSQL, and `/api/*` endpoints do not gate direct HTTP callers behind auth tokens so API rules can be evaluated directly.
 
 ---
 
 ## Deploying to Netlify
 
-Next.js App Router applications with dynamic pages and API Route Handlers (`/api/requests`, `/api/health`) **must not** be deployed as a static `dist/` export. Netlify uses `netlify.toml` (`command = "npm run build"`, `publish = ".next"`) and its Next.js Runtime (`@netlify/plugin-nextjs`) to deploy SSR pages and API Route Handlers as serverless functions.
+Next.js App Router applications with dynamic pages and API Route Handlers (`/api/requests`, `/api/requests/export`, `/api/health`) **must not** be deployed as a static `dist/` export. Netlify uses [`netlify.toml`](netlify.toml) (`command = "npm run build"`, `publish = ".next"`) and its Next.js Runtime (`@netlify/plugin-nextjs`) to deploy SSR pages and API Route Handlers as serverless functions.
 
 1. In Netlify Dashboard → **Add new site** → **Import an existing project** → connect GitHub repo `RavikishanSingh/Returndesk`.
-2. Netlify automatically reads `netlify.toml` (`npm run build` / `.next`).
-3. Under **Site configuration → Environment variables**, add:
+2. Keep the build settings detected from `netlify.toml` (`npm run build` / `.next`).
+3. Under **Project configuration → Environment variables** (with **All scopes** and **All deploy contexts** on the free tier), add:
    - `DATABASE_URL` = your Supabase Session Pooler connection string
    - `DATABASE_SSL` = `true`
-4. Trigger **Deploy site** (or **Clear cache and deploy site**).
+4. Trigger **Deploy project without cache** (or **Clear cache and deploy site**).
 
 ---
 
 ## Time Spent
 
-~4 hours across architecture & PostgreSQL schema design, REST API & business-rule enforcement, animated analytics dashboard & login flow, automated unit/integration tests, and responsive UI verification.
+~4.5 hours across PostgreSQL schema & migration design, business-rule service & API endpoints, automated Vitest unit + PostgreSQL integration suite, animated analytics dashboard & responsive UI, and verification.
