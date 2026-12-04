@@ -450,7 +450,8 @@ export function ReturnDeskDashboard({
             <div className="relative flex-1">
               <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
-                type="search"
+                type="text"
+                role="searchbox"
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 onKeyDown={(e) => {
@@ -861,7 +862,8 @@ export function ReturnDeskDashboard({
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-3">
                       <span className="inline-flex items-center gap-1 text-xs text-slate-500">
                         <MessageSquare className="h-3.5 w-3.5" />
-                        {item.notesCount} note{item.notesCount === 1 ? '' : 's'}
+                        {item.notesCount}{' '}
+                        {item.notesCount === 1 ? 'note' : 'notes'}
                       </span>
 
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -926,7 +928,7 @@ export function ReturnDeskDashboard({
                   <strong className="tabular-nums text-slate-900">
                     {pagination.totalItems}
                   </strong>{' '}
-                  request{pagination.totalItems === 1 ? '' : 's'}
+                  {pagination.totalItems === 1 ? 'request' : 'requests'}
                 </span>
 
                 <select

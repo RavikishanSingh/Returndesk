@@ -43,7 +43,7 @@ npm run db:seed
 ```
 To wipe and reseed from scratch:
 ```bash
-npm run db:seed -- --reset
+npm run db:seed:reset
 ```
 
 ### 6. Run the app

@@ -459,10 +459,14 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                 <form onSubmit={handleSaveDetails} className="mt-4 space-y-4">
                   <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
                     <div className="sm:col-span-2">
-                      <label className="mb-1 block text-xs font-medium text-slate-700">
+                      <label
+                        htmlFor="edit-customer-name"
+                        className="mb-1 block text-xs font-medium text-slate-700"
+                      >
                         Customer Name
                       </label>
                       <input
+                        id="edit-customer-name"
                         type="text"
                         required
                         value={editForm.customerName}
@@ -476,10 +480,14 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-700">
+                      <label
+                        htmlFor="edit-customer-email"
+                        className="mb-1 block text-xs font-medium text-slate-700"
+                      >
                         Customer Email
                       </label>
                       <input
+                        id="edit-customer-email"
                         type="email"
                         required
                         value={editForm.customerEmail}
@@ -493,10 +501,14 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-700">
+                      <label
+                        htmlFor="edit-customer-phone"
+                        className="mb-1 block text-xs font-medium text-slate-700"
+                      >
                         Phone (Optional)
                       </label>
                       <input
+                        id="edit-customer-phone"
                         type="tel"
                         value={editForm.customerPhone}
                         onChange={(e) =>
@@ -509,10 +521,14 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-700">
+                      <label
+                        htmlFor="edit-order-number"
+                        className="mb-1 block text-xs font-medium text-slate-700"
+                      >
                         Order Number
                       </label>
                       <input
+                        id="edit-order-number"
                         type="text"
                         required
                         value={editForm.orderNumber}
@@ -526,10 +542,14 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-700">
+                      <label
+                        htmlFor="edit-item-sku"
+                        className="mb-1 block text-xs font-medium text-slate-700"
+                      >
                         Item SKU (Optional)
                       </label>
                       <input
+                        id="edit-item-sku"
                         type="text"
                         value={editForm.itemSku}
                         onChange={(e) =>
@@ -539,10 +559,14 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                       />
                     </div>
                     <div className="sm:col-span-2">
-                      <label className="mb-1 block text-xs font-medium text-slate-700">
+                      <label
+                        htmlFor="edit-item-name"
+                        className="mb-1 block text-xs font-medium text-slate-700"
+                      >
                         Item Name
                       </label>
                       <input
+                        id="edit-item-name"
                         type="text"
                         required
                         value={editForm.itemName}
@@ -553,10 +577,14 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-700">
+                      <label
+                        htmlFor="edit-quantity"
+                        className="mb-1 block text-xs font-medium text-slate-700"
+                      >
                         Units
                       </label>
                       <input
+                        id="edit-quantity"
                         type="number"
                         min={1}
                         max={1000}
@@ -570,10 +598,14 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                       />
                     </div>
                     <div>
-                      <label className="mb-1 block text-xs font-medium text-slate-700">
+                      <label
+                        htmlFor="edit-reason"
+                        className="mb-1 block text-xs font-medium text-slate-700"
+                      >
                         Return Reason
                       </label>
                       <select
+                        id="edit-reason"
                         value={editForm.reason}
                         onChange={(e) =>
                           setEditForm((f) => ({
@@ -591,10 +623,14 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                       </select>
                     </div>
                     <div className="sm:col-span-2">
-                      <label className="mb-1 block text-xs font-medium text-slate-700">
+                      <label
+                        htmlFor="edit-issue-description"
+                        className="mb-1 block text-xs font-medium text-slate-700"
+                      >
                         Issue Details
                       </label>
                       <textarea
+                        id="edit-issue-description"
                         rows={3}
                         value={editForm.issueDescription}
                         onChange={(e) =>
@@ -868,10 +904,14 @@ export function RequestDetailView({ requestId }: RequestDetailViewProps) {
                           Approve Request
                         </p>
                         <div>
-                          <label className="mb-1 block text-xs font-medium text-emerald-900">
+                          <label
+                            htmlFor="approval-resolution"
+                            className="mb-1 block text-xs font-medium text-emerald-900"
+                          >
                             Resolution <span className="text-rose-600">*</span>
                           </label>
                           <select
+                            id="approval-resolution"
                             value={approvalResolution}
                             onChange={(e) => {
                               const next = e.target.value as ReturnResolution;
