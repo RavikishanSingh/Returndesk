@@ -1,23 +1,30 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   AlertCircle,
   ArrowDownUp,
   ArrowRight,
+  Banknote,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  CircleDot,
+  Clock,
+  Eye,
   Inbox,
+  Layers,
   Loader2,
   MessageSquare,
   Plus,
   RefreshCw,
   RotateCcw,
   Search,
+  ShieldCheck,
   Trash2,
   X,
+  XCircle,
 } from 'lucide-react';
 import {
   extractErrorMessage,
@@ -26,6 +33,7 @@ import {
   transitionReturnRequestApi,
 } from '@/lib/api/client';
 import {
+  formatCurrency,
   RETURN_REASONS,
   RETURN_STATUSES,
   SORTABLE_FIELDS,
@@ -40,7 +48,10 @@ import type {
   ReturnRequestSummaryDto,
 } from '@/lib/services/return-service';
 import { CreateRequestModal } from './create-request-modal';
+import { RequestWorkspace } from './request-workspace';
 import {
+  CustomerAvatar,
+  formatRelativeTime,
   formatShortDate,
   ReasonBadge,
   ResolutionSummary,
@@ -63,6 +74,7 @@ const EMPTY_COUNTS: DeskCountsDto = {
   approved: 0,
   rejected: 0,
   completed: 0,
+  totalRefundCents: 0,
 };
 
 interface ReturnDeskDashboardProps {
@@ -96,6 +108,9 @@ export function ReturnDeskDashboard({
   const [notice, setNotice] = useState<string | null>(initialNotice);
   const [busyRowId, setBusyRowId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
+  const [inspectId, setInspectId] = useState<string | null>(null);
+
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   const currentQueryKey = JSON.stringify({
     search: debouncedSearch,
@@ -117,6 +132,37 @@ export function ReturnDeskDashboard({
     }, 350);
     return () => window.clearTimeout(timer);
   }, [searchInput, debouncedSearch]);
+
+  // Keyboard ergonomics: "/" focuses search, "n" opens New Request, "Escape" closes drawer
+  useEffect(() => {
+    function handleKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if (e.key === 'Escape' && inspectId) {
+        setInspectId(null);
+        return;
+      }
+
+      if (isTyping || createOpen || inspectId) return;
+
+      if (e.key === '/') {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === 'n' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        setCreateOpen(true);
+      }
+    }
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [createOpen, inspectId]);
 
   const reloadRequests = useCallback(async () => {
     setIsManualRefreshing(true);
@@ -274,77 +320,116 @@ export function ReturnDeskDashboard({
     pagination.totalItems
   );
 
+  const pct = (count: number) =>
+    counts.total > 0 ? Math.round((count / counts.total) * 100) : 0;
+
   const kpiCards: Array<{
     label: string;
     value: number;
     status: ReturnStatus | '';
-    accent: string;
+    barColor: string;
+    icon: typeof Layers;
+    iconColor: string;
   }> = [
     {
       label: 'All Active',
       value: counts.total,
       status: '',
-      accent: 'border-slate-200 text-slate-900',
+      barColor: 'bg-slate-900',
+      icon: Layers,
+      iconColor: 'text-slate-600',
     },
     {
       label: 'Open',
       value: counts.open,
       status: 'Open',
-      accent: 'border-sky-200 text-sky-900',
+      barColor: 'bg-sky-500',
+      icon: CircleDot,
+      iconColor: 'text-sky-600',
     },
     {
       label: 'In Review',
       value: counts.inReview,
       status: 'In Review',
-      accent: 'border-amber-200 text-amber-900',
+      barColor: 'bg-amber-500',
+      icon: Clock,
+      iconColor: 'text-amber-600',
     },
     {
       label: 'Approved',
       value: counts.approved,
       status: 'Approved',
-      accent: 'border-emerald-200 text-emerald-900',
+      barColor: 'bg-emerald-500',
+      icon: ShieldCheck,
+      iconColor: 'text-emerald-600',
     },
     {
       label: 'Rejected',
       value: counts.rejected,
       status: 'Rejected',
-      accent: 'border-rose-200 text-rose-900',
+      barColor: 'bg-rose-500',
+      icon: XCircle,
+      iconColor: 'text-rose-600',
     },
     {
       label: 'Completed',
       value: counts.completed,
       status: 'Completed',
-      accent: 'border-slate-300 text-slate-900',
+      barColor: 'bg-slate-700',
+      icon: CheckCircle2,
+      iconColor: 'text-slate-700',
     },
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
-      {/* Top Header */}
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-900 text-white">
-                <RotateCcw className="h-4 w-4" />
+    <div className="min-h-screen text-slate-900">
+      {/* Top Navigation & Brand Header */}
+      <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/85 backdrop-blur-md">
+        <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-3.5 md:flex-row md:items-center md:justify-between sm:px-6">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white shadow-sm">
+                <RotateCcw className="h-4.5 w-4.5" />
+                <span
+                  aria-hidden="true"
+                  className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-amber-400"
+                />
               </div>
               <div className="min-w-0">
-                <h1 className="text-lg font-semibold tracking-tight text-slate-900 sm:text-xl">
-                  ReturnDesk
-                </h1>
+                <div className="flex items-center gap-2">
+                  <h1 className="text-lg font-bold tracking-tight text-slate-900 sm:text-xl">
+                    ReturnDesk
+                  </h1>
+                  <span className="hidden items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-800 sm:inline-flex">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    PostgreSQL
+                  </span>
+                </div>
                 <p className="truncate text-xs text-slate-500">
-                  Customer returns &amp; replacement operations desk
+                  Returns, replacements &amp; refund operations console
                 </p>
               </div>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
+            <div className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-500 lg:flex">
+              <kbd className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700 ring-1 ring-slate-200">
+                /
+              </kbd>
+              <span>Search</span>
+              <span className="text-slate-300">·</span>
+              <kbd className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700 ring-1 ring-slate-200">
+                N
+              </kbd>
+              <span>New</span>
+            </div>
+
             <button
               type="button"
               onClick={() => void reloadRequests()}
               disabled={loading || refreshing}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-medium text-slate-700 shadow-2xs transition hover:bg-slate-50 disabled:opacity-50"
               aria-label="Refresh list"
             >
               <RefreshCw
@@ -355,7 +440,7 @@ export function ReturnDeskDashboard({
             <button
               type="button"
               onClick={() => setCreateOpen(true)}
-              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white shadow-xs hover:bg-slate-800 sm:flex-none"
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-sm font-medium whitespace-nowrap text-white shadow-sm transition hover:bg-slate-800 md:flex-none"
             >
               <Plus className="h-4 w-4" />
               <span>New Return Request</span>
@@ -369,7 +454,7 @@ export function ReturnDeskDashboard({
         {notice && (
           <div
             role="status"
-            className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
+            className="flex items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 shadow-2xs"
           >
             <div className="flex items-center gap-2">
               <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
@@ -389,7 +474,7 @@ export function ReturnDeskDashboard({
         {actionError && (
           <div
             role="alert"
-            className="flex items-start justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900"
+            className="flex items-start justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-900 shadow-2xs"
           >
             <div className="flex items-start gap-2.5">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
@@ -413,28 +498,115 @@ export function ReturnDeskDashboard({
           </div>
         )}
 
-        {/* Desk Summary Strip */}
-        <section aria-label="Desk status overview">
+        {/* Desk Summary & Live Pipeline Insights */}
+        <section
+          aria-label="Desk status overview"
+          className="space-y-3 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-4"
+        >
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+              <span className="font-semibold text-slate-900">
+                Pipeline Distribution
+              </span>
+              <span className="text-slate-300">·</span>
+              <span>
+                <strong className="tabular-nums text-slate-900">
+                  {counts.open + counts.inReview}
+                </strong>{' '}
+                awaiting action
+              </span>
+            </div>
+
+            <div className="inline-flex items-center gap-2 rounded-lg border border-emerald-200/80 bg-emerald-50/70 px-2.5 py-1 text-xs text-emerald-900">
+              <Banknote className="h-3.5 w-3.5 text-emerald-600" />
+              <span>Approved/Settled Refunds:</span>
+              <strong className="font-mono tabular-nums">
+                {loading && !data
+                  ? '—'
+                  : formatCurrency(counts.totalRefundCents)}
+              </strong>
+            </div>
+          </div>
+
+          {/* Segmented Pipeline Distribution Bar */}
+          {counts.total > 0 && (
+            <div
+              aria-hidden="true"
+              className="flex h-2 w-full overflow-hidden rounded-full bg-slate-100"
+            >
+              <div
+                style={{ width: `${(counts.open / counts.total) * 100}%` }}
+                className="bg-sky-500 transition-all duration-300"
+              />
+              <div
+                style={{ width: `${(counts.inReview / counts.total) * 100}%` }}
+                className="bg-amber-400 transition-all duration-300"
+              />
+              <div
+                style={{ width: `${(counts.approved / counts.total) * 100}%` }}
+                className="bg-emerald-500 transition-all duration-300"
+              />
+              <div
+                style={{ width: `${(counts.rejected / counts.total) * 100}%` }}
+                className="bg-rose-500 transition-all duration-300"
+              />
+              <div
+                style={{ width: `${(counts.completed / counts.total) * 100}%` }}
+                className="bg-slate-800 transition-all duration-300"
+              />
+            </div>
+          )}
+
+          {/* 6 Clickable Status KPI Cards */}
           <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 lg:grid-cols-6">
             {kpiCards.map((card) => {
               const isSelected = selectedStatus === card.status;
+              const Icon = card.icon;
               return (
                 <button
                   key={card.label}
                   type="button"
                   onClick={() => handleStatusChipClick(card.status)}
-                  className={`flex flex-col items-start rounded-xl border bg-white px-3.5 py-2.5 text-left transition ${
+                  className={`group relative flex flex-col items-start overflow-hidden rounded-xl border px-3.5 py-2.5 text-left transition ${
                     isSelected
-                      ? 'border-slate-900 ring-2 ring-slate-900/10'
-                      : `${card.accent} hover:border-slate-300`
+                      ? 'border-slate-900 bg-slate-900 text-white shadow-sm'
+                      : 'border-slate-200/90 bg-slate-50/50 text-slate-900 hover:border-slate-300 hover:bg-white'
                   }`}
                 >
-                  <span className="text-xs font-medium text-slate-500">
-                    {card.label}
-                  </span>
-                  <span className="mt-1 text-xl font-semibold tabular-nums text-slate-900">
-                    {loading && !data ? '—' : card.value}
-                  </span>
+                  <span
+                    aria-hidden="true"
+                    className={`absolute inset-x-0 top-0 h-0.5 ${
+                      isSelected ? 'bg-amber-400' : card.barColor
+                    }`}
+                  />
+                  <div className="flex w-full items-center justify-between gap-1">
+                    <span
+                      className={`text-xs font-medium ${
+                        isSelected ? 'text-slate-200' : 'text-slate-500'
+                      }`}
+                    >
+                      {card.label}
+                    </span>
+                    <Icon
+                      className={`h-3.5 w-3.5 ${
+                        isSelected ? 'text-amber-400' : card.iconColor
+                      }`}
+                    />
+                  </div>
+                  <div className="mt-1.5 flex w-full items-baseline justify-between gap-1">
+                    <span className="text-xl font-bold tabular-nums">
+                      {loading && !data ? '—' : card.value}
+                    </span>
+                    {card.status !== '' && counts.total > 0 && (
+                      <span
+                        className={`text-[11px] tabular-nums ${
+                          isSelected ? 'text-slate-300' : 'text-slate-400'
+                        }`}
+                      >
+                        {pct(card.value)}%
+                      </span>
+                    )}
+                  </div>
                 </button>
               );
             })}
@@ -444,12 +616,13 @@ export function ReturnDeskDashboard({
         {/* Search, Filter & Sort Toolbar */}
         <section
           aria-label="Search and filters"
-          className="rounded-xl border border-slate-200 bg-white p-3.5 shadow-2xs sm:p-4"
+          className="rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] sm:p-4"
         >
           <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
             <div className="relative flex-1">
               <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-slate-400" />
               <input
+                ref={searchInputRef}
                 type="text"
                 role="searchbox"
                 value={searchInput}
@@ -463,7 +636,7 @@ export function ReturnDeskDashboard({
                 }}
                 placeholder="Search customer, email, order #, or RET reference…"
                 aria-label="Search return requests"
-                className="w-full rounded-lg border border-slate-300 bg-white py-2 pr-9 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
+                className="w-full rounded-xl border border-slate-300 bg-white py-2 pr-9 pl-9 text-sm text-slate-900 placeholder:text-slate-400 focus:border-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900/10"
               />
               {searchInput && (
                 <button
@@ -489,7 +662,7 @@ export function ReturnDeskDashboard({
                   setSelectedStatus(e.target.value as ReturnStatus | '');
                   setPage(1);
                 }}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-slate-900 focus:outline-none"
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-slate-900 focus:outline-none"
               >
                 <option value="">All Statuses</option>
                 {RETURN_STATUSES.map((status) => (
@@ -506,7 +679,7 @@ export function ReturnDeskDashboard({
                   setSelectedReason(e.target.value as ReturnReason | '');
                   setPage(1);
                 }}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-slate-900 focus:outline-none"
+                className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-slate-900 focus:outline-none"
               >
                 <option value="">All Reasons</option>
                 {RETURN_REASONS.map((reason) => (
@@ -524,7 +697,7 @@ export function ReturnDeskDashboard({
                     setSortBy(e.target.value as SortField);
                     setPage(1);
                   }}
-                  className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-slate-900 focus:outline-none"
+                  className="min-w-0 flex-1 rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-800 focus:border-slate-900 focus:outline-none"
                 >
                   {SORTABLE_FIELDS.map((field) => (
                     <option key={field} value={field}>
@@ -540,7 +713,7 @@ export function ReturnDeskDashboard({
                   }}
                   title={`Order: ${sortOrder === 'desc' ? 'Descending' : 'Ascending'}`}
                   aria-label={`Toggle sort order (currently ${sortOrder})`}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-slate-300 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
                 >
                   <ArrowDownUp className="h-3.5 w-3.5" />
                   <span className="uppercase">{sortOrder}</span>
@@ -551,21 +724,55 @@ export function ReturnDeskDashboard({
 
           {(hasActiveFilters || isSearchPending || refreshing) && (
             <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 pt-2.5 text-xs text-slate-500">
-              <div className="flex flex-wrap items-center gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {debouncedSearch && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchInput('');
+                      setDebouncedSearch('');
+                      setPage(1);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 font-medium text-slate-700 hover:bg-slate-200"
+                  >
+                    <span>Query: &ldquo;{debouncedSearch}&rdquo;</span>
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+                {selectedStatus && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedStatus('');
+                      setPage(1);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 font-medium text-slate-700 hover:bg-slate-200"
+                  >
+                    <span>Status: {selectedStatus}</span>
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+                {selectedReason && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedReason('');
+                      setPage(1);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-0.5 font-medium text-slate-700 hover:bg-slate-200"
+                  >
+                    <span>Reason: {selectedReason}</span>
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
                 {hasActiveFilters && (
                   <button
                     type="button"
                     onClick={handleResetFilters}
-                    className="inline-flex items-center gap-1 rounded-md bg-slate-100 px-2.5 py-1 font-medium text-slate-700 hover:bg-slate-200"
+                    className="ml-1 text-xs font-medium text-slate-500 underline decoration-slate-300 underline-offset-2 hover:text-slate-900"
                   >
-                    <X className="h-3 w-3" />
-                    Reset filters
+                    Reset all
                   </button>
-                )}
-                {debouncedSearch && (
-                  <span>
-                    Search: <strong className="text-slate-700">{debouncedSearch}</strong>
-                  </span>
                 )}
               </div>
               {(isSearchPending || refreshing) && (
@@ -582,7 +789,7 @@ export function ReturnDeskDashboard({
         {fetchError ? (
           <div
             role="alert"
-            className="rounded-xl border border-rose-200 bg-white p-8 text-center shadow-2xs"
+            className="rounded-2xl border border-rose-200 bg-white p-8 text-center shadow-2xs"
           >
             <AlertCircle className="mx-auto h-8 w-8 text-rose-600" />
             <h2 className="mt-3 text-base font-semibold text-slate-900">
@@ -602,34 +809,37 @@ export function ReturnDeskDashboard({
                 setFetchError(null);
                 setManualRefreshCount((c) => c + 1);
               }}
-              className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+              className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
             >
               <RefreshCw className="h-4 w-4" />
               Try again
             </button>
           </div>
         ) : loading && !data ? (
-          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs">
+          <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xs">
             <div className="divide-y divide-slate-100">
               {Array.from({ length: 6 }).map((_, idx) => (
                 <div
                   key={idx}
-                  className="flex animate-pulse flex-col gap-2 px-4 py-4 sm:flex-row sm:items-center sm:justify-between"
+                  className="flex animate-pulse flex-col gap-2 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
                 >
-                  <div className="space-y-2">
-                    <div className="h-4 w-28 rounded bg-slate-200" />
-                    <div className="h-3.5 w-52 rounded bg-slate-100" />
+                  <div className="flex items-center gap-3">
+                    <div className="h-8 w-8 rounded-full bg-slate-200" />
+                    <div className="space-y-2">
+                      <div className="h-4 w-32 rounded bg-slate-200" />
+                      <div className="h-3.5 w-52 rounded bg-slate-100" />
+                    </div>
                   </div>
                   <div className="flex items-center gap-3">
                     <div className="h-6 w-20 rounded-full bg-slate-200" />
-                    <div className="h-8 w-20 rounded-lg bg-slate-100" />
+                    <div className="h-8 w-24 rounded-lg bg-slate-100" />
                   </div>
                 </div>
               ))}
             </div>
           </div>
         ) : items.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
+          <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-14 text-center">
             <Inbox className="mx-auto h-9 w-9 text-slate-400" />
             <h2 className="mt-3 text-base font-semibold text-slate-900">
               {hasActiveFilters
@@ -646,7 +856,7 @@ export function ReturnDeskDashboard({
                 <button
                   type="button"
                   onClick={handleResetFilters}
-                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+                  className="rounded-xl border border-slate-300 bg-white px-4 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
                 >
                   Clear all filters
                 </button>
@@ -654,7 +864,7 @@ export function ReturnDeskDashboard({
                 <button
                   type="button"
                   onClick={() => setCreateOpen(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
                 >
                   <Plus className="h-4 w-4" />
                   Raise First Request
@@ -669,10 +879,10 @@ export function ReturnDeskDashboard({
             }`}
           >
             {/* Desktop Table */}
-            <div className="hidden overflow-hidden rounded-xl border border-slate-200 bg-white shadow-2xs md:block">
+            <div className="hidden overflow-hidden rounded-2xl border border-slate-200/90 bg-white shadow-[0_1px_3px_rgba(15,23,42,0.04)] md:block">
               <div className="overflow-x-auto">
                 <table className="min-w-full divide-y divide-slate-200 text-left text-sm">
-                  <thead className="bg-slate-50/80 text-xs font-semibold tracking-wide text-slate-500 uppercase">
+                  <thead className="bg-slate-50/90 text-[11px] font-semibold tracking-wider text-slate-500 uppercase">
                     <tr>
                       <th scope="col" className="px-4 py-3">
                         Reference
@@ -697,32 +907,45 @@ export function ReturnDeskDashboard({
                   <tbody className="divide-y divide-slate-100 bg-white">
                     {items.map((item) => {
                       const isBusy = busyRowId === item.id;
+                      const isInspecting = inspectId === item.id;
                       return (
                         <tr
                           key={item.id}
-                          className="transition-colors hover:bg-slate-50/80"
+                          className={`group transition-colors ${
+                            isInspecting
+                              ? 'bg-amber-50/40'
+                              : 'hover:bg-slate-50/80'
+                          }`}
                         >
                           <td className="px-4 py-3.5 align-top whitespace-nowrap">
                             <Link
                               href={`/requests/${item.id}`}
-                              className="font-mono text-xs font-semibold text-slate-900 underline decoration-slate-300 underline-offset-4 hover:decoration-slate-900"
+                              className="font-mono text-xs font-bold text-slate-900 underline decoration-slate-300 underline-offset-4 hover:decoration-slate-900"
                             >
                               {item.reference}
                             </Link>
-                            <div className="mt-1 text-xs text-slate-500">
-                              {formatShortDate(item.createdAt)}
+                            <div
+                              className="mt-1 text-xs text-slate-500"
+                              title={formatShortDate(item.createdAt)}
+                            >
+                              {formatRelativeTime(item.createdAt)}
                             </div>
                           </td>
 
                           <td className="px-4 py-3.5 align-top">
-                            <div className="font-medium text-slate-900">
-                              {item.customerName}
-                            </div>
-                            <div className="text-xs text-slate-500">
-                              {item.customerEmail}
-                            </div>
-                            <div className="mt-1 font-mono text-xs text-slate-600">
-                              {item.orderNumber}
+                            <div className="flex items-start gap-2.5">
+                              <CustomerAvatar name={item.customerName} />
+                              <div className="min-w-0">
+                                <div className="font-medium text-slate-900">
+                                  {item.customerName}
+                                </div>
+                                <div className="text-xs text-slate-500">
+                                  {item.customerEmail}
+                                </div>
+                                <div className="mt-1 inline-block rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[11px] font-medium text-slate-700">
+                                  {item.orderNumber}
+                                </div>
+                              </div>
                             </div>
                           </td>
 
@@ -733,14 +956,16 @@ export function ReturnDeskDashboard({
                                 × {item.quantity}
                               </span>
                             </div>
-                            <div className="mt-1.5 flex items-center gap-2">
+                            <div className="mt-1.5 flex flex-wrap items-center gap-2">
                               <ReasonBadge reason={item.reason} />
                               {item.notesCount > 0 && (
                                 <span
-                                  className="inline-flex items-center gap-1 text-xs text-slate-500"
-                                  title={`${item.notesCount} note(s)`}
+                                  className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-medium text-slate-600"
+                                  title={`${item.notesCount} ${
+                                    item.notesCount === 1 ? 'note' : 'notes'
+                                  }`}
                                 >
-                                  <MessageSquare className="h-3.5 w-3.5" />
+                                  <MessageSquare className="h-3 w-3" />
                                   {item.notesCount}
                                 </span>
                               )}
@@ -767,7 +992,7 @@ export function ReturnDeskDashboard({
                                   onClick={() =>
                                     void handleQuickTransition(item, 'In Review')
                                   }
-                                  className="rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-900 hover:bg-amber-100 disabled:opacity-50"
+                                  className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-900 transition hover:bg-amber-100 disabled:opacity-50"
                                 >
                                   Start Review
                                 </button>
@@ -779,7 +1004,7 @@ export function ReturnDeskDashboard({
                                   onClick={() =>
                                     void handleQuickTransition(item, 'Completed')
                                   }
-                                  className="rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-900 hover:bg-emerald-100 disabled:opacity-50"
+                                  className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-900 transition hover:bg-emerald-100 disabled:opacity-50"
                                 >
                                   Complete
                                 </button>
@@ -791,14 +1016,24 @@ export function ReturnDeskDashboard({
                                   onClick={() => void handleQuickRemove(item)}
                                   title="Take request off the desk"
                                   aria-label={`Remove ${item.reference} from desk`}
-                                  className="rounded-md border border-slate-200 p-1.5 text-slate-500 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
+                                  className="rounded-lg border border-slate-200 p-1.5 text-slate-500 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700 disabled:opacity-50"
                                 >
                                   <Trash2 className="h-3.5 w-3.5" />
                                 </button>
                               )}
+                              <button
+                                type="button"
+                                onClick={() => setInspectId(item.id)}
+                                title={`Quick inspect ${item.reference}`}
+                                aria-label={`Inspect ${item.reference}`}
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:border-slate-300 hover:bg-slate-100"
+                              >
+                                <Eye className="h-3 w-3" />
+                                <span>Inspect</span>
+                              </button>
                               <Link
                                 href={`/requests/${item.id}`}
-                                className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-800 shadow-2xs transition hover:bg-slate-900 hover:text-white hover:border-slate-900"
                               >
                                 <span>Open</span>
                                 <ArrowRight className="h-3 w-3" />
@@ -820,13 +1055,13 @@ export function ReturnDeskDashboard({
                 return (
                   <article
                     key={item.id}
-                    className="rounded-xl border border-slate-200 bg-white p-4 shadow-2xs"
+                    className="rounded-2xl border border-slate-200/90 bg-white p-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <Link
                           href={`/requests/${item.id}`}
-                          className="font-mono text-xs font-semibold text-slate-900 underline decoration-slate-300 underline-offset-4"
+                          className="font-mono text-xs font-bold text-slate-900 underline decoration-slate-300 underline-offset-4"
                         >
                           {item.reference}
                         </Link>
@@ -838,17 +1073,20 @@ export function ReturnDeskDashboard({
                       <StatusBadge status={item.status} />
                     </div>
 
-                    <div className="mt-3 space-y-1">
-                      <p className="truncate text-sm font-medium text-slate-900">
-                        {item.customerName}
-                      </p>
-                      <p className="truncate text-xs text-slate-500">
-                        {item.customerEmail}
-                      </p>
-                      <p className="pt-1 text-sm text-slate-800">
-                        {item.itemName}{' '}
-                        <span className="text-slate-500">× {item.quantity}</span>
-                      </p>
+                    <div className="mt-3 flex items-start gap-2.5">
+                      <CustomerAvatar name={item.customerName} />
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <p className="truncate text-sm font-semibold text-slate-900">
+                          {item.customerName}
+                        </p>
+                        <p className="truncate text-xs text-slate-500">
+                          {item.customerEmail}
+                        </p>
+                        <p className="pt-0.5 text-sm text-slate-800">
+                          {item.itemName}{' '}
+                          <span className="text-slate-500">× {item.quantity}</span>
+                        </p>
+                      </div>
                     </div>
 
                     <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
@@ -874,7 +1112,7 @@ export function ReturnDeskDashboard({
                             onClick={() =>
                               void handleQuickTransition(item, 'In Review')
                             }
-                            className="rounded-md border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-900"
+                            className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-900"
                           >
                             Start Review
                           </button>
@@ -886,7 +1124,7 @@ export function ReturnDeskDashboard({
                             onClick={() =>
                               void handleQuickTransition(item, 'Completed')
                             }
-                            className="rounded-md border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-900"
+                            className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-900"
                           >
                             Complete
                           </button>
@@ -897,14 +1135,14 @@ export function ReturnDeskDashboard({
                             disabled={isBusy}
                             onClick={() => void handleQuickRemove(item)}
                             aria-label={`Remove ${item.reference}`}
-                            className="rounded-md border border-slate-200 p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-700"
+                            className="rounded-lg border border-slate-200 p-1.5 text-slate-500 hover:bg-rose-50 hover:text-rose-700"
                           >
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         )}
                         <Link
                           href={`/requests/${item.id}`}
-                          className="inline-flex items-center gap-1 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white"
+                          className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white"
                         >
                           <span>Open</span>
                           <ArrowRight className="h-3 w-3" />
@@ -917,7 +1155,7 @@ export function ReturnDeskDashboard({
             </div>
 
             {/* Pagination Bar */}
-            <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs text-slate-600 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex flex-col gap-3 rounded-2xl border border-slate-200/90 bg-white px-4 py-3 text-xs text-slate-600 shadow-2xs sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center justify-between gap-3 sm:justify-start">
                 <span>
                   Showing{' '}
@@ -938,7 +1176,7 @@ export function ReturnDeskDashboard({
                     setPageSize(Number(e.target.value));
                     setPage(1);
                   }}
-                  className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
+                  className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-xs text-slate-800"
                 >
                   <option value={10}>10 / page</option>
                   <option value={20}>20 / page</option>
@@ -951,7 +1189,7 @@ export function ReturnDeskDashboard({
                   type="button"
                   disabled={pagination.page <= 1}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <ChevronLeft className="h-3.5 w-3.5" />
                   <span>Previous</span>
@@ -966,7 +1204,7 @@ export function ReturnDeskDashboard({
                   onClick={() =>
                     setPage((p) => Math.min(pagination.totalPages, p + 1))
                   }
-                  className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white px-3 py-1.5 font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   <span>Next</span>
                   <ChevronRight className="h-3.5 w-3.5" />
@@ -989,6 +1227,37 @@ export function ReturnDeskDashboard({
           void reloadRequests();
         }}
       />
+
+      {/* Slide-Over Quick-Inspect Drawer */}
+      {inspectId && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-slate-950/45 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Return request inspector"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setInspectId(null);
+          }}
+        >
+          <div className="h-full w-full max-w-2xl overflow-y-auto bg-[#f6f7f9] shadow-2xl">
+            <RequestWorkspace
+              requestId={inspectId}
+              mode="drawer"
+              onCloseDrawer={() => setInspectId(null)}
+              onMutated={() => {
+                void reloadRequests();
+              }}
+              onRemoved={(removed) => {
+                setInspectId(null);
+                setNotice(
+                  `${removed.reference} was taken off the desk (record preserved in database).`
+                );
+                void reloadRequests();
+              }}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

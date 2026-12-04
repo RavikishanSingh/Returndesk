@@ -94,6 +94,7 @@ export interface DeskCountsDto {
   approved: number;
   rejected: number;
   completed: number;
+  totalRefundCents: number;
 }
 
 export interface ListReturnRequestsResult {
@@ -323,6 +324,7 @@ export async function listReturnRequests(
         approved: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Approved')::int`,
         rejected: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Rejected')::int`,
         completed: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Completed')::int`,
+        totalRefundCents: sql<number>`COALESCE(SUM(${returnRequests.refundAmountCents}) FILTER (WHERE ${returnRequests.status} IN ('Approved', 'Completed') AND ${returnRequests.resolution} = 'Refund'), 0)::int`,
       })
       .from(returnRequests)
       .where(isNull(returnRequests.removedAt)),
@@ -337,6 +339,7 @@ export async function listReturnRequests(
     approved: 0,
     rejected: 0,
     completed: 0,
+    totalRefundCents: 0,
   };
 
   return {

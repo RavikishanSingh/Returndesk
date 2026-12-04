@@ -6,6 +6,11 @@
 }
 
 body {
-  background-color: #f8fafc;
+  background-color: #f6f7f9;
+  background-image: radial-gradient(
+    ellipse 80% 45% at 50% -10%,
+    rgba(245, 158, 11, 0.08),
+    transparent
+  );
   color: #0f172a;
 }
