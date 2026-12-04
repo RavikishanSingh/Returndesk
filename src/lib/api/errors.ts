@@ -88,22 +88,41 @@ export function handleApiError(err: unknown): NextResponse<ApiErrorPayload> {
     return errorResponse(400, 'VALIDATION_ERROR', firstMessage, { fieldErrors });
   }
 
-  // Map Postgres unique violation / check violation if triggered concurrently
-  if (isPgErrorWithCode(err)) {
-    if (err.code === '23505') {
-      return errorResponse(
-        409,
-        'DUPLICATE_LIVE_REQUEST',
-        'A live return request already exists for this order and item.'
-      );
-    }
-    if (err.code === '23514') {
-      return errorResponse(
-        422,
-        'VALIDATION_ERROR',
-        'Request violates a database integrity rule.'
-      );
-    }
+  // Map Postgres unique violation / check violation / transient pool errors
+  const pgCode = isPgErrorWithCode(err)
+    ? err.code
+    : typeof err === 'object' &&
+        err !== null &&
+        'cause' in err &&
+        isPgErrorWithCode((err as { cause: unknown }).cause)
+      ? (err as { cause: { code: string } }).cause.code
+      : undefined;
+
+  if (pgCode === '23505') {
+    return errorResponse(
+      409,
+      'DUPLICATE_LIVE_REQUEST',
+      'A live return request already exists for this order and item.'
+    );
+  }
+  if (pgCode === '23514') {
+    return errorResponse(
+      422,
+      'VALIDATION_ERROR',
+      'Request violates a database integrity rule.'
+    );
+  }
+  if (
+    pgCode === '53300' ||
+    pgCode === '57P01' ||
+    pgCode === 'ETIMEDOUT' ||
+    pgCode === 'ECONNRESET'
+  ) {
+    return errorResponse(
+      503,
+      'DATABASE_BUSY',
+      'Database connection temporarily busy or timed out. Please retry.'
+    );
   }
 
   console.error('[ReturnDesk API Error]', err);

@@ -2,8 +2,8 @@
 
 A full-stack customer returns, replacements, and refund operations desk built with **Next.js 16 (App Router)**, **React 19**, **TypeScript**, **Tailwind CSS**, **Drizzle ORM**, and **PostgreSQL**.
 
+- **Live Deployed App:** [https://returndesk-ravi.netlify.app/](https://returndesk-ravi.netlify.app/)
 - **GitHub Repository:** [https://github.com/RavikishanSingh/Returndesk](https://github.com/RavikishanSingh/Returndesk)
-- **Live Deployed App:** _Pending Netlify build confirmation — deploy instructions below (and add the live URL here & in the GitHub repository About description once published)_
 
 ---
 

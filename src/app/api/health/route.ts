@@ -1,13 +1,23 @@
 import { NextResponse } from 'next/server';
-import { sql } from 'drizzle-orm';
+import { isNull, sql } from 'drizzle-orm';
 import { getDb } from '@/db';
+import { returnRequests } from '@/db/schema';
 
 export async function GET() {
   try {
     const db = getDb();
-    await db.execute(sql`SELECT 1`);
+    const [row] = await db
+      .select({ activeRequests: sql<number>`COUNT(*)::int` })
+      .from(returnRequests)
+      .where(isNull(returnRequests.removedAt));
+
     return NextResponse.json(
-      { ok: true, database: 'connected', timestamp: new Date().toISOString() },
+      {
+        ok: true,
+        database: 'connected',
+        activeRequests: row?.activeRequests ?? 0,
+        timestamp: new Date().toISOString(),
+      },
       { status: 200, headers: { 'Cache-Control': 'no-store' } }
     );
   } catch (error) {

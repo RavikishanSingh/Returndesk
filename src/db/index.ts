@@ -10,23 +10,29 @@ declare global {
 }
 
 function createPool(): Pool {
-  const connectionString = process.env.DATABASE_URL;
-  if (!connectionString) {
+  const rawConnectionString = process.env.DATABASE_URL;
+  if (!rawConnectionString) {
     throw new Error(
       'DATABASE_URL environment variable is missing. Configure it in .env or deployment environment.'
     );
   }
+
+  const connectionString = rawConnectionString.trim().replace(/^["']|["']$/g, '');
 
   const isLocal =
     connectionString.includes('localhost') ||
     connectionString.includes('127.0.0.1');
   const forceDisableSsl = process.env.DATABASE_SSL === 'false';
 
+  const isProd = process.env.NODE_ENV === 'production';
+
   const pool = new Pool({
     connectionString,
-    max: process.env.NODE_ENV === 'production' ? 6 : 5,
-    idleTimeoutMillis: 25_000,
-    connectionTimeoutMillis: 25_000,
+    // Keep serverless connection footprint minimal for Supabase Session Pooler
+    max: isProd ? 2 : 3,
+    idleTimeoutMillis: isProd ? 10_000 : 25_000,
+    connectionTimeoutMillis: 20_000,
+    allowExitOnIdle: isProd,
     keepAlive: true,
     keepAliveInitialDelayMillis: 10_000,
     ssl:

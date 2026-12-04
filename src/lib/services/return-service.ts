@@ -348,98 +348,101 @@ export async function listReturnRequests(
 
   const offset = (query.page - 1) * query.pageSize;
 
-  const [countRows, rows, summaryRows, dailyRows, reasonAggRows, recentEventRows] =
-    await Promise.all([
-      database
-        .select({ totalItems: sql<number>`COUNT(*)::int` })
-        .from(returnRequests)
-        .where(whereClause),
-      database
-        .select({
-          request: returnRequests,
-          notesCount: sql<number>`(
-            SELECT COUNT(*)::int
-            FROM return_notes
-            WHERE return_notes.request_id = ${returnRequests.id}
-          )`,
-        })
-        .from(returnRequests)
-        .where(whereClause)
-        .orderBy(primarySortExpr, desc(returnRequests.createdAt), desc(returnRequests.id))
-        .limit(query.pageSize)
-        .offset(offset),
-      database
-        .select({
-          total: sql<number>`COUNT(*)::int`,
-          open: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Open')::int`,
-          inReview: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'In Review')::int`,
-          approved: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Approved')::int`,
-          rejected: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Rejected')::int`,
-          completed: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Completed')::int`,
-          totalRefundCents: sql<number>`COALESCE(SUM(${returnRequests.refundAmountCents}) FILTER (WHERE ${returnRequests.status} IN ('Approved', 'Completed') AND ${returnRequests.resolution} = 'Refund'), 0)::int`,
-          avgDecisionHours: sql<number | null>`ROUND(AVG(EXTRACT(EPOCH FROM (${returnRequests.decidedAt} - ${returnRequests.createdAt})) / 3600) FILTER (WHERE ${returnRequests.decidedAt} IS NOT NULL)::numeric, 1)::float`,
-          damaged: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Damaged')::int`,
-          wrongItem: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Wrong Item')::int`,
-          sizeIssue: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Size Issue')::int`,
-          notAsDescribed: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Not As Described')::int`,
-          changedMind: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Changed Mind')::int`,
-          refundCount: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.resolution} = 'Refund')::int`,
-          replacementCount: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.resolution} = 'Replacement')::int`,
-          storeCreditCount: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.resolution} = 'Store Credit')::int`,
-        })
-        .from(returnRequests)
-        .where(isNull(returnRequests.removedAt)),
-      database.execute<{
-        day: string;
-        total: number;
-        approved: number;
-      }>(sql`
-        WITH days AS (
-          SELECT generate_series(
-            DATE_TRUNC('day', NOW() - INTERVAL '13 days'),
-            DATE_TRUNC('day', NOW()),
-            INTERVAL '1 day'
-          ) AS day
-        )
-        SELECT
-          TO_CHAR(days.day, 'YYYY-MM-DD') AS day,
-          COUNT(r.id)::int AS total,
-          COUNT(r.id) FILTER (WHERE r.status IN ('Approved', 'Completed'))::int AS approved
-        FROM days
-        LEFT JOIN return_requests r
-          ON r.removed_at IS NULL
-          AND DATE_TRUNC('day', r.created_at) = days.day
-        GROUP BY days.day
-        ORDER BY days.day ASC
-      `),
-      database
-        .select({
-          reason: returnRequests.reason,
-          count: sql<number>`COUNT(*)::int`,
-          refundCents: sql<number>`COALESCE(SUM(${returnRequests.refundAmountCents}) FILTER (WHERE ${returnRequests.status} IN ('Approved', 'Completed') AND ${returnRequests.resolution} = 'Refund'), 0)::int`,
-        })
-        .from(returnRequests)
-        .where(isNull(returnRequests.removedAt))
-        .groupBy(returnRequests.reason),
-      database
-        .select({
-          id: returnEvents.id,
-          requestId: returnEvents.requestId,
-          reference: returnRequests.reference,
-          customerName: returnRequests.customerName,
-          eventType: returnEvents.eventType,
-          actorName: returnEvents.actorName,
-          summary: returnEvents.summary,
-          createdAt: returnEvents.createdAt,
-        })
-        .from(returnEvents)
-        .innerJoin(returnRequests, eq(returnEvents.requestId, returnRequests.id))
-        .where(isNull(returnRequests.removedAt))
-        .orderBy(desc(returnEvents.createdAt), desc(returnEvents.id))
-        .limit(6),
-    ]);
+  // Run queries sequentially to share a single pooled connection cleanly on serverless
+  // runtimes instead of opening 6 concurrent TLS connections to Supabase pooler.
+  const rows = await database
+    .select({
+      request: returnRequests,
+      totalItems: sql<number>`COUNT(*) OVER()::int`,
+      notesCount: sql<number>`(
+        SELECT COUNT(*)::int
+        FROM return_notes
+        WHERE return_notes.request_id = ${returnRequests.id}
+      )`,
+    })
+    .from(returnRequests)
+    .where(whereClause)
+    .orderBy(primarySortExpr, desc(returnRequests.createdAt), desc(returnRequests.id))
+    .limit(query.pageSize)
+    .offset(offset);
 
-  const totalItems = countRows[0]?.totalItems ?? 0;
+  let totalItems = rows[0]?.totalItems ?? 0;
+  if (rows.length === 0 && offset > 0) {
+    const [countRow] = await database
+      .select({ totalItems: sql<number>`COUNT(*)::int` })
+      .from(returnRequests)
+      .where(whereClause);
+    totalItems = countRow?.totalItems ?? 0;
+  }
+
+  const summaryRows = await database
+    .select({
+      total: sql<number>`COUNT(*)::int`,
+      open: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Open')::int`,
+      inReview: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'In Review')::int`,
+      approved: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Approved')::int`,
+      rejected: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Rejected')::int`,
+      completed: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Completed')::int`,
+      totalRefundCents: sql<number>`COALESCE(SUM(${returnRequests.refundAmountCents}) FILTER (WHERE ${returnRequests.status} IN ('Approved', 'Completed') AND ${returnRequests.resolution} = 'Refund'), 0)::int`,
+      avgDecisionHours: sql<number | null>`ROUND(AVG(EXTRACT(EPOCH FROM (${returnRequests.decidedAt} - ${returnRequests.createdAt})) / 3600) FILTER (WHERE ${returnRequests.decidedAt} IS NOT NULL)::numeric, 1)::float`,
+      damaged: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Damaged')::int`,
+      wrongItem: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Wrong Item')::int`,
+      sizeIssue: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Size Issue')::int`,
+      notAsDescribed: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Not As Described')::int`,
+      changedMind: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Changed Mind')::int`,
+      damagedRefundCents: sql<number>`COALESCE(SUM(${returnRequests.refundAmountCents}) FILTER (WHERE ${returnRequests.reason} = 'Damaged' AND ${returnRequests.status} IN ('Approved', 'Completed') AND ${returnRequests.resolution} = 'Refund'), 0)::int`,
+      wrongItemRefundCents: sql<number>`COALESCE(SUM(${returnRequests.refundAmountCents}) FILTER (WHERE ${returnRequests.reason} = 'Wrong Item' AND ${returnRequests.status} IN ('Approved', 'Completed') AND ${returnRequests.resolution} = 'Refund'), 0)::int`,
+      sizeIssueRefundCents: sql<number>`COALESCE(SUM(${returnRequests.refundAmountCents}) FILTER (WHERE ${returnRequests.reason} = 'Size Issue' AND ${returnRequests.status} IN ('Approved', 'Completed') AND ${returnRequests.resolution} = 'Refund'), 0)::int`,
+      notAsDescribedRefundCents: sql<number>`COALESCE(SUM(${returnRequests.refundAmountCents}) FILTER (WHERE ${returnRequests.reason} = 'Not As Described' AND ${returnRequests.status} IN ('Approved', 'Completed') AND ${returnRequests.resolution} = 'Refund'), 0)::int`,
+      changedMindRefundCents: sql<number>`COALESCE(SUM(${returnRequests.refundAmountCents}) FILTER (WHERE ${returnRequests.reason} = 'Changed Mind' AND ${returnRequests.status} IN ('Approved', 'Completed') AND ${returnRequests.resolution} = 'Refund'), 0)::int`,
+      refundCount: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.resolution} = 'Refund')::int`,
+      replacementCount: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.resolution} = 'Replacement')::int`,
+      storeCreditCount: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.resolution} = 'Store Credit')::int`,
+    })
+    .from(returnRequests)
+    .where(isNull(returnRequests.removedAt));
+
+  const dailyRows = await database.execute<{
+    day: string;
+    total: number;
+    approved: number;
+  }>(sql`
+    WITH days AS (
+      SELECT generate_series(
+        DATE_TRUNC('day', NOW() - INTERVAL '13 days'),
+        DATE_TRUNC('day', NOW()),
+        INTERVAL '1 day'
+      ) AS day
+    )
+    SELECT
+      TO_CHAR(days.day, 'YYYY-MM-DD') AS day,
+      COUNT(r.id)::int AS total,
+      COUNT(r.id) FILTER (WHERE r.status IN ('Approved', 'Completed'))::int AS approved
+    FROM days
+    LEFT JOIN return_requests r
+      ON r.removed_at IS NULL
+      AND DATE_TRUNC('day', r.created_at) = days.day
+    GROUP BY days.day
+    ORDER BY days.day ASC
+  `);
+
+  const recentEventRows = await database
+    .select({
+      id: returnEvents.id,
+      requestId: returnEvents.requestId,
+      reference: returnRequests.reference,
+      customerName: returnRequests.customerName,
+      eventType: returnEvents.eventType,
+      actorName: returnEvents.actorName,
+      summary: returnEvents.summary,
+      createdAt: returnEvents.createdAt,
+    })
+    .from(returnEvents)
+    .innerJoin(returnRequests, eq(returnEvents.requestId, returnRequests.id))
+    .where(isNull(returnRequests.removedAt))
+    .orderBy(desc(returnEvents.createdAt), desc(returnEvents.id))
+    .limit(6);
+
   const totalPages = Math.max(1, Math.ceil(totalItems / query.pageSize));
   const rawSummary = summaryRows[0];
 
@@ -468,24 +471,41 @@ export async function listReturnRequests(
     };
   });
 
-  const reasonOrder: ReturnRequestRow['reason'][] = [
-    'Damaged',
-    'Wrong Item',
-    'Size Issue',
-    'Not As Described',
-    'Changed Mind',
-  ];
-  const reasonMap = new Map(
-    reasonAggRows.map((r) => [r.reason, r])
-  );
-  const refundByReason: ReasonMetric[] = reasonOrder.map((reason) => {
-    const match = reasonMap.get(reason);
-    return {
-      reason,
-      count: match?.count ?? 0,
-      refundCents: match?.refundCents ?? 0,
-    };
-  });
+  const refundByReason: ReasonMetric[] = rawSummary
+    ? [
+        {
+          reason: 'Damaged',
+          count: rawSummary.damaged,
+          refundCents: rawSummary.damagedRefundCents,
+        },
+        {
+          reason: 'Wrong Item',
+          count: rawSummary.wrongItem,
+          refundCents: rawSummary.wrongItemRefundCents,
+        },
+        {
+          reason: 'Size Issue',
+          count: rawSummary.sizeIssue,
+          refundCents: rawSummary.sizeIssueRefundCents,
+        },
+        {
+          reason: 'Not As Described',
+          count: rawSummary.notAsDescribed,
+          refundCents: rawSummary.notAsDescribedRefundCents,
+        },
+        {
+          reason: 'Changed Mind',
+          count: rawSummary.changedMind,
+          refundCents: rawSummary.changedMindRefundCents,
+        },
+      ]
+    : [
+        { reason: 'Damaged', count: 0, refundCents: 0 },
+        { reason: 'Wrong Item', count: 0, refundCents: 0 },
+        { reason: 'Size Issue', count: 0, refundCents: 0 },
+        { reason: 'Not As Described', count: 0, refundCents: 0 },
+        { reason: 'Changed Mind', count: 0, refundCents: 0 },
+      ];
 
   const recentActivity: RecentActivityItem[] = recentEventRows.map((ev) => ({
     id: ev.id,
