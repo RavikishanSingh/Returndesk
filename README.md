@@ -3,7 +3,18 @@
 A full-stack customer returns, replacements, and refund operations desk built with **Next.js 16 (App Router)**, **React 19**, **TypeScript**, **Tailwind CSS**, **Drizzle ORM**, and **PostgreSQL**.
 
 - **Live Deployed App:** [https://returndesk-ravi.netlify.app/](https://returndesk-ravi.netlify.app/)
+- **Video Walkthrough:** [https://youtu.be/nVb3ZEBQ4-k?si=08-EKzLIFJCWw1uO](https://youtu.be/nVb3ZEBQ4-k?si=08-EKzLIFJCWw1uO)
 - **GitHub Repository:** [https://github.com/RavikishanSingh/Returndesk](https://github.com/RavikishanSingh/Returndesk)
+
+---
+
+## Documentation
+
+| Guide | Audience & Focus |
+| :--- | :--- |
+| **[Product & Operations Overview](docs/OVERVIEW.md)** | Clear product walkthrough, lifecycle journey, operational safeguards, and screen-by-screen tour |
+| **[System Architecture & Engineering Decisions](docs/ARCHITECTURE.md)** | Layer boundaries, PostgreSQL constraints, serverless connection pooling, and design trade-offs |
+| **[REST API Reference](docs/API_REFERENCE.md)** | Full endpoint contracts, query filters, error codes, and example payloads |
 
 ---
 
@@ -92,6 +103,10 @@ npm test
 ## Project Structure
 
 ```text
+docs/
+  OVERVIEW.md                        # Plain-language product & workflow guide
+  ARCHITECTURE.md                    # System design, DB constraints & serverless pooling
+  API_REFERENCE.md                   # Complete REST endpoints & error envelope reference
 drizzle/
   0000_serious_roland_deschain.sql   # Full DDL: enums, sequence, tables, CHECKs, partial unique index
 src/

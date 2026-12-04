@@ -118,6 +118,10 @@ export function normalizeOptionalText(value: string | null | undefined): string 
   return trimmed.length === 0 ? null : trimmed;
 }
 
+/**
+ * Converts decimal USD input to integer cents while rejecting >2 decimal places
+ * so IEEE-754 float drift never leaks into persisted refund totals.
+ */
 export function dollarsToCents(amount: number): number | null {
   if (!Number.isFinite(amount)) return null;
   const scaled = amount * 100;
@@ -217,6 +221,7 @@ export const EDITABLE_REQUEST_FIELDS = [
   'issueDescription',
 ] as const;
 
+// Rejected in PATCH handlers so lifecycle transitions and archival stay strictly on dedicated endpoints.
 export const FORBIDDEN_EDIT_FIELDS = [
   'status',
   'resolution',
@@ -304,6 +309,9 @@ export interface ListRequestsQuery {
   pageSize: number;
 }
 
+/**
+ * Parses comma-separated enum filters cleanly, failing with 400 if any unknown tag is passed.
+ */
 export function parseCsvEnumParam<T extends readonly string[]>(
   raw: string | null,
   allowed: T,

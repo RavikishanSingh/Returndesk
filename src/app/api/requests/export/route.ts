@@ -27,6 +27,9 @@ const CSV_HEADERS = [
   'UpdatedAt',
 ] as const;
 
+/**
+ * Streams active return requests matching current filters as a formula-safe RFC-4180 CSV file.
+ */
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);

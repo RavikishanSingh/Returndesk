@@ -1,3 +1,7 @@
+/**
+ * Lightweight UI session cookie holding the signed-in support agent's identity.
+ * Used solely for UI routing and audit-trail actor attribution; `/api/*` remains directly callable.
+ */
 export interface DemoAgent {
   id: string;
   name: string;

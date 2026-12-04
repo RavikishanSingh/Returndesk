@@ -19,6 +19,9 @@ export function formatCsvCell(
   return str;
 }
 
+/**
+ * Serializes typed grid rows into a CRLF-terminated RFC-4180 CSV document.
+ */
 export function buildCsvDocument(
   headers: readonly string[],
   rows: ReadonlyArray<ReadonlyArray<{ value: string | number | null | undefined; isNumeric?: boolean }>>

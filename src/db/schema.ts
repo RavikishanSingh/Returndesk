@@ -27,6 +27,7 @@ export const returnEventTypeEnum = pgEnum('return_event_type', RETURN_EVENT_TYPE
 
 /**
  * Sequence for generating human-readable unique references (e.g. RET-1001).
+ * Kept in PostgreSQL rather than application code so concurrent inserts never collide.
  */
 export const returnRequestRefSeq = pgSequence('return_request_ref_seq', {
   startWith: 1001,
@@ -61,6 +62,7 @@ export const returnRequests = pgTable(
   },
   (table) => [
     check('chk_quantity_positive', sql`${table.quantity} >= 1`),
+    // Mirrors Rule 2 inside PostgreSQL as a last line of defense against inconsistent writes.
     check(
       'chk_approval_resolution_consistency',
       sql`(
@@ -73,6 +75,7 @@ export const returnRequests = pgTable(
         ))
       )`
     ),
+    // Enforces Rule 3 under concurrent requests while allowing new tickets once finalized or removed.
     uniqueIndex('uq_live_request_order_item')
       .on(sql`LOWER(TRIM(${table.orderNumber}))`, sql`LOWER(TRIM(${table.itemName}))`)
       .where(
@@ -90,6 +93,10 @@ export const returnRequests = pgTable(
   ]
 );
 
+/**
+ * Append-only internal agent notes.
+ * `onDelete: 'restrict'` blocks destructive request deletion from wiping note history.
+ */
 export const returnNotes = pgTable(
   'return_notes',
   {

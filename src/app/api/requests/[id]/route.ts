@@ -19,6 +19,9 @@ type RouteContext = {
   params: Promise<{ id: string }>;
 };
 
+/**
+ * Fetches an active (non-removed) request along with chronological notes and audit timeline.
+ */
 export async function GET(_request: Request, context: RouteContext) {
   try {
     const { id } = await context.params;
@@ -33,6 +36,10 @@ export async function GET(_request: Request, context: RouteContext) {
   }
 }
 
+/**
+ * Updates editable customer/item fields while the ticket is `Open` or `In Review` (Rule 4).
+ * Lifecycle fields are rejected explicitly so transitions and removals stay isolated on dedicated routes.
+ */
 export async function PATCH(request: Request, context: RouteContext) {
   try {
     const { id } = await context.params;
@@ -63,6 +70,9 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 }
 
+/**
+ * Soft-removes (`removed_at = NOW()`) `Open` or `Rejected` tickets without deleting history (Rule 5).
+ */
 export async function DELETE(_request: Request, context: RouteContext) {
   try {
     const { id } = await context.params;

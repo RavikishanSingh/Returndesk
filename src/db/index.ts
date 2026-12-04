@@ -17,6 +17,7 @@ function createPool(): Pool {
     );
   }
 
+  // Strip wrapping quotes often introduced when pasting .env values into hosting dashboards.
   const connectionString = rawConnectionString.trim().replace(/^["']|["']$/g, '');
 
   const isLocal =
@@ -41,6 +42,7 @@ function createPool(): Pool {
         : { rejectUnauthorized: false },
   });
 
+  // Attaching an error listener prevents unhandled idle-client disconnects from crashing Node.
   pool.on('error', (err) => {
     console.error('[PostgreSQL Pool Error]', err.message);
   });
@@ -48,6 +50,10 @@ function createPool(): Pool {
   return pool;
 }
 
+/**
+ * Returns a global singleton connection pool so Next.js hot reloads and warm serverless
+ * isolates reuse existing TCP/TLS connections instead of exhausting database pooler slots.
+ */
 export function getPool(): Pool {
   if (!globalThis.__returnDeskPool) {
     globalThis.__returnDeskPool = createPool();
@@ -55,6 +61,9 @@ export function getPool(): Pool {
   return globalThis.__returnDeskPool;
 }
 
+/**
+ * Returns the cached Drizzle client backed by the shared connection pool.
+ */
 export function getDb(): AppDatabase {
   if (!globalThis.__returnDeskDb) {
     globalThis.__returnDeskDb = drizzle(getPool(), { schema });

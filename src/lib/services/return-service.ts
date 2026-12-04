@@ -149,6 +149,7 @@ export interface ListReturnRequestsResult {
   counts: DeskCountsDto;
 }
 
+// Escape LIKE wildcards so customer/reference searches always match literally.
 function escapeLikePattern(term: string): string {
   return term.replace(/[\\%_]/g, '\\$&');
 }
@@ -240,6 +241,10 @@ async function fetchDetailInTx(
   };
 }
 
+/**
+ * Checks Rule 3 ahead of insert/update to report the conflicting ticket reference clearly;
+ * partial index `uq_live_request_order_item` remains the concurrency backstop.
+ */
 async function assertNoDuplicateLiveRequest(
   tx: AppDatabase,
   orderNumber: string,
@@ -339,6 +344,9 @@ function buildPrimarySortExpr(
   }
 }
 
+/**
+ * Fetches a paginated, SQL-filtered request page alongside desk metrics and 14-day analytics.
+ */
 export async function listReturnRequests(
   query: ListRequestsQuery,
   database: AppDatabase = getDb()
@@ -367,6 +375,7 @@ export async function listReturnRequests(
     .offset(offset);
 
   let totalItems = rows[0]?.totalItems ?? 0;
+  // Window COUNT(*) OVER() yields no rows when requesting past the last page, so count separately then.
   if (rows.length === 0 && offset > 0) {
     const [countRow] = await database
       .select({ totalItems: sql<number>`COUNT(*)::int` })
@@ -622,6 +631,9 @@ export async function getReturnRequestById(
   return detail;
 }
 
+/**
+ * Creates an `Open` request in PostgreSQL and appends the initial `created` audit event.
+ */
 export async function createReturnRequest(
   input: CreateRequestInput,
   actorName = 'Support Agent',
@@ -669,6 +681,9 @@ export async function createReturnRequest(
   });
 }
 
+/**
+ * Edits customer/item fields under a `FOR UPDATE` row lock to serialize Rule 3 and Rule 4 checks.
+ */
 export async function updateReturnRequest(
   id: string,
   input: UpdateRequestInput,
@@ -758,6 +773,9 @@ export async function updateReturnRequest(
   });
 }
 
+/**
+ * Transitions a request under a `FOR UPDATE` row lock so concurrent agents cannot double-approve or double-complete.
+ */
 export async function transitionReturnRequest(
   id: string,
   input: TransitionRequestInput,
@@ -849,6 +867,9 @@ export async function transitionReturnRequest(
   });
 }
 
+/**
+ * Appends an internal agent note at any non-removed stage without disturbing locked fields.
+ */
 export async function addReturnNote(
   id: string,
   input: CreateNoteInput,
@@ -907,6 +928,9 @@ export async function addReturnNote(
   });
 }
 
+/**
+ * Soft-removes an `Open` or `Rejected` request under a row lock while preserving audit records.
+ */
 export async function removeReturnRequest(
   id: string,
   actorName = 'Support Agent',

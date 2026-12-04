@@ -11,6 +11,10 @@ type RouteContext = {
   params: Promise<{ id: string }>;
 };
 
+/**
+ * Executes a validated status transition (Rule 1) and approval invariant check (Rule 2)
+ * under a row lock inside PostgreSQL.
+ */
 export async function POST(request: Request, context: RouteContext) {
   try {
     const { id } = await context.params;

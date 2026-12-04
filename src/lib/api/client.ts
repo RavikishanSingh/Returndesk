@@ -30,6 +30,10 @@ export class ApiClientError extends Error {
   }
 }
 
+/**
+ * Typed fetch wrapper that disables caching, rethrows `AbortError` unchanged for
+ * cancelled debounced searches, and maps non-2xx JSON error envelopes to `ApiClientError`.
+ */
 async function requestJson<T>(input: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {

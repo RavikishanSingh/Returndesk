@@ -13,6 +13,10 @@ import {
   listReturnRequests,
 } from '@/lib/services/return-service';
 
+/**
+ * Lists paginated active return requests together with SQL-computed desk counts and analytics.
+ * Responds with `no-store` so agents never read stale queue totals after mutations.
+ */
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
@@ -46,10 +50,14 @@ export async function GET(request: Request) {
   }
 }
 
+/**
+ * Raises a new return request strictly in `Open` status with a sequence-generated reference.
+ */
 export async function POST(request: Request) {
   try {
     const body = await parseJsonBody(request);
 
+    // Reject forged references early instead of silently dropping them so API callers get explicit feedback.
     if ('reference' in body && body.reference !== undefined && body.reference !== null) {
       throw new DomainRuleError(
         400,
@@ -58,6 +66,7 @@ export async function POST(request: Request) {
       );
     }
 
+    // Rule 1 entry invariant: new requests always enter at `Open` and step through `/transition`.
     if ('status' in body && body.status !== undefined && body.status !== 'Open') {
       throw new DomainRuleError(
         422,

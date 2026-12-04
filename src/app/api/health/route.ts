@@ -3,6 +3,9 @@ import { isNull, sql } from 'drizzle-orm';
 import { getDb } from '@/db';
 import { returnRequests } from '@/db/schema';
 
+/**
+ * Lightweight database readiness probe reporting active queue size or 503 if unreachable.
+ */
 export async function GET() {
   try {
     const db = getDb();

@@ -42,6 +42,9 @@ export function assertValidUuid(id: string): string {
   return id;
 }
 
+/**
+ * Parses and validates that an incoming body is a non-array JSON object.
+ */
 export async function parseJsonBody(request: Request): Promise<Record<string, unknown>> {
   let parsed: unknown;
   try {
@@ -72,6 +75,10 @@ function isPgErrorWithCode(err: unknown): err is { code: string; constraint?: st
   );
 }
 
+/**
+ * Normalizes domain, Zod, and PostgreSQL driver errors into the standard JSON error envelope.
+ * Inspects both top-level `err.code` and Drizzle-wrapped `err.cause.code`.
+ */
 export function handleApiError(err: unknown): NextResponse<ApiErrorPayload> {
   if (err instanceof DomainRuleError) {
     return errorResponse(err.status, err.code, err.message, err.details);

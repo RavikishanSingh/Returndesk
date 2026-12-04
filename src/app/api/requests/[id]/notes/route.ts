@@ -12,6 +12,9 @@ type RouteContext = {
   params: Promise<{ id: string }>;
 };
 
+/**
+ * Appends an internal support note to any active request (including decided tickets per Rule 4).
+ */
 export async function POST(request: Request, context: RouteContext) {
   try {
     const { id } = await context.params;
@@ -29,6 +32,9 @@ export async function POST(request: Request, context: RouteContext) {
   }
 }
 
+/**
+ * Notes are strictly append-only; rejecting edit/delete verbs protects the audit record.
+ */
 function immutableNotesResponse() {
   return errorResponse(
     405,
