@@ -1,0 +1,704 @@
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  ilike,
+  inArray,
+  isNull,
+  ne,
+  or,
+  sql,
+  type SQL,
+} from 'drizzle-orm';
+import { getDb, type AppDatabase } from '@/db';
+import {
+  returnEvents,
+  returnNotes,
+  returnRequests,
+  type ReturnEventRow,
+  type ReturnNoteRow,
+  type ReturnRequestRow,
+} from '@/db/schema';
+import {
+  canEditDetails,
+  canRemoveRequest,
+  centsToDollars,
+  DomainRuleError,
+  getAllowedTransitions,
+  validateTransition,
+  type CreateNoteInput,
+  type CreateRequestInput,
+  type ListRequestsQuery,
+  type ReturnResolution,
+  type ReturnStatus,
+  type TransitionRequestInput,
+  type UpdateRequestInput,
+} from '@/lib/domain/returns';
+
+export interface ReturnNoteDto {
+  id: string;
+  requestId: string;
+  authorName: string;
+  body: string;
+  createdAt: string;
+}
+
+export interface ReturnEventDto {
+  id: string;
+  requestId: string;
+  eventType: ReturnEventRow['eventType'];
+  fromStatus: ReturnStatus | null;
+  toStatus: ReturnStatus | null;
+  actorName: string;
+  summary: string;
+  metadata: Record<string, unknown> | null;
+  createdAt: string;
+}
+
+export interface ReturnRequestSummaryDto {
+  id: string;
+  reference: string;
+  customerName: string;
+  customerEmail: string;
+  customerPhone: string | null;
+  orderNumber: string;
+  itemName: string;
+  itemSku: string | null;
+  quantity: number;
+  reason: ReturnRequestRow['reason'];
+  issueDescription: string | null;
+  status: ReturnStatus;
+  resolution: ReturnResolution | null;
+  refundAmount: number | null;
+  refundAmountCents: number | null;
+  decidedAt: string | null;
+  completedAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+  notesCount: number;
+  allowedTransitions: readonly ReturnStatus[];
+  canEdit: boolean;
+  canRemove: boolean;
+}
+
+export interface ReturnRequestDetailDto extends ReturnRequestSummaryDto {
+  notes: ReturnNoteDto[];
+  events: ReturnEventDto[];
+}
+
+export interface DeskCountsDto {
+  total: number;
+  open: number;
+  inReview: number;
+  approved: number;
+  rejected: number;
+  completed: number;
+}
+
+export interface ListReturnRequestsResult {
+  items: ReturnRequestSummaryDto[];
+  pagination: {
+    page: number;
+    pageSize: number;
+    totalItems: number;
+    totalPages: number;
+  };
+  counts: DeskCountsDto;
+}
+
+function escapeLikePattern(term: string): string {
+  return term.replace(/[\\%_]/g, '\\$&');
+}
+
+function serializeNote(row: ReturnNoteRow): ReturnNoteDto {
+  return {
+    id: row.id,
+    requestId: row.requestId,
+    authorName: row.authorName,
+    body: row.body,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function serializeEvent(row: ReturnEventRow): ReturnEventDto {
+  return {
+    id: row.id,
+    requestId: row.requestId,
+    eventType: row.eventType,
+    fromStatus: row.fromStatus,
+    toStatus: row.toStatus,
+    actorName: row.actorName,
+    summary: row.summary,
+    metadata: row.metadata ?? null,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+function serializeSummary(
+  row: ReturnRequestRow,
+  notesCount: number
+): ReturnRequestSummaryDto {
+  return {
+    id: row.id,
+    reference: row.reference,
+    customerName: row.customerName,
+    customerEmail: row.customerEmail,
+    customerPhone: row.customerPhone,
+    orderNumber: row.orderNumber,
+    itemName: row.itemName,
+    itemSku: row.itemSku,
+    quantity: row.quantity,
+    reason: row.reason,
+    issueDescription: row.issueDescription,
+    status: row.status,
+    resolution: row.resolution,
+    refundAmount: centsToDollars(row.refundAmountCents),
+    refundAmountCents: row.refundAmountCents,
+    decidedAt: row.decidedAt ? row.decidedAt.toISOString() : null,
+    completedAt: row.completedAt ? row.completedAt.toISOString() : null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    notesCount,
+    allowedTransitions: getAllowedTransitions(row.status),
+    canEdit: canEditDetails(row.status),
+    canRemove: canRemoveRequest(row.status),
+  };
+}
+
+async function fetchDetailInTx(
+  tx: AppDatabase,
+  id: string
+): Promise<ReturnRequestDetailDto | null> {
+  const [row] = await tx
+    .select()
+    .from(returnRequests)
+    .where(and(eq(returnRequests.id, id), isNull(returnRequests.removedAt)))
+    .limit(1);
+
+  if (!row) return null;
+
+  const [notes, events] = await Promise.all([
+    tx
+      .select()
+      .from(returnNotes)
+      .where(eq(returnNotes.requestId, id))
+      .orderBy(asc(returnNotes.createdAt), asc(returnNotes.id)),
+    tx
+      .select()
+      .from(returnEvents)
+      .where(eq(returnEvents.requestId, id))
+      .orderBy(asc(returnEvents.createdAt), asc(returnEvents.id)),
+  ]);
+
+  return {
+    ...serializeSummary(row, notes.length),
+    notes: notes.map(serializeNote),
+    events: events.map(serializeEvent),
+  };
+}
+
+async function assertNoDuplicateLiveRequest(
+  tx: AppDatabase,
+  orderNumber: string,
+  itemName: string,
+  excludeId?: string
+): Promise<void> {
+  const filters: SQL[] = [
+    isNull(returnRequests.removedAt),
+    inArray(returnRequests.status, ['Open', 'In Review', 'Approved']),
+    sql`LOWER(TRIM(${returnRequests.orderNumber})) = LOWER(TRIM(${orderNumber}))`,
+    sql`LOWER(TRIM(${returnRequests.itemName})) = LOWER(TRIM(${itemName}))`,
+  ];
+
+  if (excludeId) {
+    filters.push(ne(returnRequests.id, excludeId));
+  }
+
+  const [existing] = await tx
+    .select({
+      id: returnRequests.id,
+      reference: returnRequests.reference,
+      status: returnRequests.status,
+      orderNumber: returnRequests.orderNumber,
+      itemName: returnRequests.itemName,
+    })
+    .from(returnRequests)
+    .where(and(...filters))
+    .limit(1);
+
+  if (existing) {
+    throw new DomainRuleError(
+      409,
+      'DUPLICATE_LIVE_REQUEST',
+      `A live return request (${existing.reference}, status: ${existing.status}) already exists for "${existing.itemName}" on order "${existing.orderNumber}". Close or remove it before creating another.`,
+      {
+        existingId: existing.id,
+        existingReference: existing.reference,
+        existingStatus: existing.status,
+        orderNumber: existing.orderNumber,
+        itemName: existing.itemName,
+      }
+    );
+  }
+}
+
+export async function listReturnRequests(
+  query: ListRequestsQuery,
+  database: AppDatabase = getDb()
+): Promise<ListReturnRequestsResult> {
+  const conditions: SQL[] = [isNull(returnRequests.removedAt)];
+
+  if (query.search) {
+    const pattern = `%${escapeLikePattern(query.search)}%`;
+    const searchCondition = or(
+      ilike(returnRequests.reference, pattern),
+      ilike(returnRequests.orderNumber, pattern),
+      ilike(returnRequests.customerName, pattern),
+      ilike(returnRequests.customerEmail, pattern),
+      ilike(returnRequests.customerPhone, pattern)
+    );
+    if (searchCondition) {
+      conditions.push(searchCondition);
+    }
+  }
+
+  if (query.statuses.length > 0) {
+    conditions.push(inArray(returnRequests.status, query.statuses));
+  }
+
+  if (query.reasons.length > 0) {
+    conditions.push(inArray(returnRequests.reason, query.reasons));
+  }
+
+  const whereClause = and(...conditions);
+
+  const sortDirection = query.sortOrder === 'asc' ? asc : desc;
+  const primarySortExpr = (() => {
+    switch (query.sortBy) {
+      case 'updatedAt':
+        return sortDirection(returnRequests.updatedAt);
+      case 'reference':
+        return sortDirection(returnRequests.reference);
+      case 'status':
+        return sortDirection(returnRequests.status);
+      case 'customerName':
+        return sortDirection(returnRequests.customerName);
+      case 'refundAmount':
+        return sortDirection(
+          sql<number>`COALESCE(${returnRequests.refundAmountCents}, -1)`
+        );
+      case 'createdAt':
+      default:
+        return sortDirection(returnRequests.createdAt);
+    }
+  })();
+
+  const offset = (query.page - 1) * query.pageSize;
+
+  const [countRows, rows, summaryRows] = await Promise.all([
+    database
+      .select({ totalItems: sql<number>`COUNT(*)::int` })
+      .from(returnRequests)
+      .where(whereClause),
+    database
+      .select({
+        request: returnRequests,
+        notesCount: sql<number>`(
+          SELECT COUNT(*)::int
+          FROM return_notes
+          WHERE return_notes.request_id = ${returnRequests.id}
+        )`,
+      })
+      .from(returnRequests)
+      .where(whereClause)
+      .orderBy(primarySortExpr, desc(returnRequests.createdAt), desc(returnRequests.id))
+      .limit(query.pageSize)
+      .offset(offset),
+    database
+      .select({
+        total: sql<number>`COUNT(*)::int`,
+        open: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Open')::int`,
+        inReview: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'In Review')::int`,
+        approved: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Approved')::int`,
+        rejected: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Rejected')::int`,
+        completed: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Completed')::int`,
+      })
+      .from(returnRequests)
+      .where(isNull(returnRequests.removedAt)),
+  ]);
+
+  const totalItems = countRows[0]?.totalItems ?? 0;
+  const totalPages = Math.max(1, Math.ceil(totalItems / query.pageSize));
+  const counts = summaryRows[0] ?? {
+    total: 0,
+    open: 0,
+    inReview: 0,
+    approved: 0,
+    rejected: 0,
+    completed: 0,
+  };
+
+  return {
+    items: rows.map((r) => serializeSummary(r.request, r.notesCount)),
+    pagination: {
+      page: query.page,
+      pageSize: query.pageSize,
+      totalItems,
+      totalPages,
+    },
+    counts,
+  };
+}
+
+export async function getReturnRequestById(
+  id: string,
+  database: AppDatabase = getDb()
+): Promise<ReturnRequestDetailDto> {
+  const detail = await fetchDetailInTx(database, id);
+  if (!detail) {
+    throw new DomainRuleError(404, 'REQUEST_NOT_FOUND', 'Return request not found.');
+  }
+  return detail;
+}
+
+export async function createReturnRequest(
+  input: CreateRequestInput,
+  actorName = 'Support Agent',
+  database: AppDatabase = getDb()
+): Promise<ReturnRequestDetailDto> {
+  return database.transaction(async (tx) => {
+    await assertNoDuplicateLiveRequest(tx, input.orderNumber, input.itemName);
+
+    const [created] = await tx
+      .insert(returnRequests)
+      .values({
+        customerName: input.customerName,
+        customerEmail: input.customerEmail,
+        customerPhone: input.customerPhone ?? null,
+        orderNumber: input.orderNumber,
+        itemName: input.itemName,
+        itemSku: input.itemSku ?? null,
+        quantity: input.quantity,
+        reason: input.reason,
+        issueDescription: input.issueDescription ?? null,
+        status: 'Open',
+      })
+      .returning();
+
+    await tx.insert(returnEvents).values({
+      requestId: created.id,
+      eventType: 'created',
+      fromStatus: null,
+      toStatus: 'Open',
+      actorName,
+      summary: `Return request ${created.reference} opened for ${created.itemName} (×${created.quantity}) on ${created.orderNumber}.`,
+      metadata: {
+        reason: created.reason,
+        orderNumber: created.orderNumber,
+        itemName: created.itemName,
+        quantity: created.quantity,
+      },
+    });
+
+    const detail = await fetchDetailInTx(tx, created.id);
+    if (!detail) {
+      throw new Error('Created return request could not be reloaded.');
+    }
+    return detail;
+  });
+}
+
+export async function updateReturnRequest(
+  id: string,
+  input: UpdateRequestInput,
+  actorName = 'Support Agent',
+  database: AppDatabase = getDb()
+): Promise<ReturnRequestDetailDto> {
+  return database.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(returnRequests)
+      .where(and(eq(returnRequests.id, id), isNull(returnRequests.removedAt)))
+      .for('update');
+
+    if (!existing) {
+      throw new DomainRuleError(404, 'REQUEST_NOT_FOUND', 'Return request not found.');
+    }
+
+    if (!canEditDetails(existing.status)) {
+      throw new DomainRuleError(
+        409,
+        'REQUEST_LOCKED',
+        `Request ${existing.reference} is '${existing.status}' and its customer and item details are locked. Notes can still be added.`,
+        {
+          currentStatus: existing.status,
+          reference: existing.reference,
+        }
+      );
+    }
+
+    const nextOrderNumber = input.orderNumber ?? existing.orderNumber;
+    const nextItemName = input.itemName ?? existing.itemName;
+
+    if (
+      nextOrderNumber.trim().toLowerCase() !== existing.orderNumber.trim().toLowerCase() ||
+      nextItemName.trim().toLowerCase() !== existing.itemName.trim().toLowerCase()
+    ) {
+      await assertNoDuplicateLiveRequest(tx, nextOrderNumber, nextItemName, id);
+    }
+
+    const patch: Partial<typeof returnRequests.$inferInsert> = {
+      updatedAt: new Date(),
+    };
+    const changedFields: string[] = [];
+
+    const applyField = <K extends keyof UpdateRequestInput>(
+      key: K,
+      existingVal: unknown
+    ) => {
+      if (input[key] !== undefined && input[key] !== existingVal) {
+        (patch as Record<string, unknown>)[key] = input[key];
+        changedFields.push(key);
+      }
+    };
+
+    applyField('customerName', existing.customerName);
+    applyField('customerEmail', existing.customerEmail);
+    applyField('customerPhone', existing.customerPhone);
+    applyField('orderNumber', existing.orderNumber);
+    applyField('itemName', existing.itemName);
+    applyField('itemSku', existing.itemSku);
+    applyField('quantity', existing.quantity);
+    applyField('reason', existing.reason);
+    applyField('issueDescription', existing.issueDescription);
+
+    if (changedFields.length > 0) {
+      await tx
+        .update(returnRequests)
+        .set(patch)
+        .where(eq(returnRequests.id, id));
+
+      await tx.insert(returnEvents).values({
+        requestId: id,
+        eventType: 'details_updated',
+        fromStatus: existing.status,
+        toStatus: existing.status,
+        actorName,
+        summary: `Updated ${changedFields.join(', ')}.`,
+        metadata: { changedFields },
+      });
+    }
+
+    const detail = await fetchDetailInTx(tx, id);
+    if (!detail) {
+      throw new DomainRuleError(404, 'REQUEST_NOT_FOUND', 'Return request not found.');
+    }
+    return detail;
+  });
+}
+
+export async function transitionReturnRequest(
+  id: string,
+  input: TransitionRequestInput,
+  database: AppDatabase = getDb()
+): Promise<ReturnRequestDetailDto> {
+  return database.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(returnRequests)
+      .where(and(eq(returnRequests.id, id), isNull(returnRequests.removedAt)))
+      .for('update');
+
+    if (!existing) {
+      throw new DomainRuleError(404, 'REQUEST_NOT_FOUND', 'Return request not found.');
+    }
+
+    const { resolution, refundAmountCents } = validateTransition(
+      existing.status,
+      input
+    );
+
+    const now = new Date();
+    const actor = input.actorName ?? 'Support Agent';
+
+    const updateSet: Partial<typeof returnRequests.$inferInsert> = {
+      status: input.toStatus,
+      updatedAt: now,
+    };
+
+    if (input.toStatus === 'Approved') {
+      updateSet.resolution = resolution;
+      updateSet.refundAmountCents = refundAmountCents;
+      updateSet.decidedAt = now;
+    } else if (input.toStatus === 'Rejected') {
+      updateSet.decidedAt = now;
+    } else if (input.toStatus === 'Completed') {
+      updateSet.completedAt = now;
+    }
+
+    await tx
+      .update(returnRequests)
+      .set(updateSet)
+      .where(eq(returnRequests.id, id));
+
+    let summary = `Moved status from ${existing.status} to ${input.toStatus}.`;
+    if (input.toStatus === 'Approved' && resolution) {
+      summary =
+        resolution === 'Refund' && refundAmountCents !== null
+          ? `Approved with Refund of $${(refundAmountCents / 100).toFixed(2)}.`
+          : `Approved with ${resolution}.`;
+    }
+
+    await tx.insert(returnEvents).values({
+      requestId: id,
+      eventType: 'status_changed',
+      fromStatus: existing.status,
+      toStatus: input.toStatus,
+      actorName: actor,
+      summary,
+      metadata:
+        input.toStatus === 'Approved'
+          ? { resolution, refundAmountCents }
+          : null,
+    });
+
+    if (input.note) {
+      await tx.insert(returnNotes).values({
+        requestId: id,
+        authorName: actor,
+        body: input.note,
+      });
+
+      await tx.insert(returnEvents).values({
+        requestId: id,
+        eventType: 'note_added',
+        fromStatus: input.toStatus,
+        toStatus: input.toStatus,
+        actorName: actor,
+        summary: `Added note while moving to ${input.toStatus}.`,
+        metadata: null,
+      });
+    }
+
+    const detail = await fetchDetailInTx(tx, id);
+    if (!detail) {
+      throw new DomainRuleError(404, 'REQUEST_NOT_FOUND', 'Return request not found.');
+    }
+    return detail;
+  });
+}
+
+export async function addReturnNote(
+  id: string,
+  input: CreateNoteInput,
+  database: AppDatabase = getDb()
+): Promise<{ note: ReturnNoteDto; request: ReturnRequestDetailDto }> {
+  return database.transaction(async (tx) => {
+    const [existing] = await tx
+      .select({
+        id: returnRequests.id,
+        status: returnRequests.status,
+        reference: returnRequests.reference,
+      })
+      .from(returnRequests)
+      .where(and(eq(returnRequests.id, id), isNull(returnRequests.removedAt)))
+      .limit(1);
+
+    if (!existing) {
+      throw new DomainRuleError(404, 'REQUEST_NOT_FOUND', 'Return request not found.');
+    }
+
+    const author = input.authorName ?? 'Support Agent';
+
+    const [createdNote] = await tx
+      .insert(returnNotes)
+      .values({
+        requestId: id,
+        authorName: author,
+        body: input.body,
+      })
+      .returning();
+
+    await tx
+      .update(returnRequests)
+      .set({ updatedAt: new Date() })
+      .where(eq(returnRequests.id, id));
+
+    await tx.insert(returnEvents).values({
+      requestId: id,
+      eventType: 'note_added',
+      fromStatus: existing.status,
+      toStatus: existing.status,
+      actorName: author,
+      summary: `Note added by ${author}.`,
+      metadata: { noteId: createdNote.id },
+    });
+
+    const detail = await fetchDetailInTx(tx, id);
+    if (!detail) {
+      throw new DomainRuleError(404, 'REQUEST_NOT_FOUND', 'Return request not found.');
+    }
+
+    return {
+      note: serializeNote(createdNote),
+      request: detail,
+    };
+  });
+}
+
+export async function removeReturnRequest(
+  id: string,
+  actorName = 'Support Agent',
+  database: AppDatabase = getDb()
+): Promise<{ removed: true; id: string; reference: string; status: ReturnStatus }> {
+  return database.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(returnRequests)
+      .where(and(eq(returnRequests.id, id), isNull(returnRequests.removedAt)))
+      .for('update');
+
+    if (!existing) {
+      throw new DomainRuleError(404, 'REQUEST_NOT_FOUND', 'Return request not found.');
+    }
+
+    if (!canRemoveRequest(existing.status)) {
+      throw new DomainRuleError(
+        409,
+        'REMOVAL_NOT_ALLOWED',
+        `Cannot remove request ${existing.reference} while status is '${existing.status}'. Only Open or Rejected requests may be taken off the desk.`,
+        {
+          currentStatus: existing.status,
+          removableStatuses: ['Open', 'Rejected'],
+        }
+      );
+    }
+
+    const now = new Date();
+    await tx
+      .update(returnRequests)
+      .set({
+        removedAt: now,
+        updatedAt: now,
+      })
+      .where(eq(returnRequests.id, id));
+
+    await tx.insert(returnEvents).values({
+      requestId: id,
+      eventType: 'removed',
+      fromStatus: existing.status,
+      toStatus: existing.status,
+      actorName,
+      summary: `Request ${existing.reference} taken off the desk (soft removed from status ${existing.status}).`,
+      metadata: null,
+    });
+
+    return {
+      removed: true,
+      id: existing.id,
+      reference: existing.reference,
+      status: existing.status,
+    };
+  });
+}
