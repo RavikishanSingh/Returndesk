@@ -2,7 +2,8 @@
 
 A full-stack customer returns and replacements operations desk built with **Next.js (App Router)**, **TypeScript**, **Tailwind CSS**, **Drizzle ORM**, and **PostgreSQL**.
 
-> **Live Deployment:** _Pending deployment (will be updated once deployed to Netlify)_
+> **Repository:** [https://github.com/RavikishanSingh/Returndesk](https://github.com/RavikishanSingh/Returndesk)  
+> **Live Deployment:** _Pending deployment (Netlify deployment ready once Netlify account is connected)_
 
 ---
 
@@ -133,4 +134,4 @@ npm test
 
 ## Time Spent
 
-_To be updated upon completion and live deployment._
+~4 hours across architecture & PostgreSQL schema design, REST API & business-rule enforcement, animated analytics dashboard & login flow, automated unit/integration tests, and responsive UI verification.
