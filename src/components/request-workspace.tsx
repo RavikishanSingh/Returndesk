@@ -53,7 +53,7 @@ import {
 
 interface RequestWorkspaceProps {
   requestId: string;
-  mode: 'page' | 'drawer';
+  mode: 'page' | 'drawer' | 'split';
   onCloseDrawer?: () => void;
   onMutated?: (updated: ReturnRequestDetailDto) => void;
   onRemoved?: (removed: { reference: string; id: string }) => void;
@@ -368,7 +368,9 @@ export function RequestWorkspace({
         className={
           mode === 'drawer'
             ? 'sticky top-0 z-20 border-b border-slate-200/80 bg-white/95 px-5 py-4 backdrop-blur-md'
-            : 'border-b border-slate-200/80 bg-white/95 backdrop-blur-md'
+            : mode === 'split'
+              ? 'border-b border-slate-200/80 bg-white px-5 py-4'
+              : 'border-b border-slate-800 bg-[#0b0f19] text-white'
         }
       >
         <div
@@ -383,7 +385,7 @@ export function RequestWorkspace({
               {mode === 'page' ? (
                 <Link
                   href="/"
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 transition hover:text-slate-900"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700/80 bg-slate-900 px-2.5 py-1 text-xs font-medium text-slate-300 transition hover:border-slate-500 hover:text-white"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />
                   Back to ReturnDesk
@@ -411,7 +413,11 @@ export function RequestWorkspace({
             </div>
 
             <div className="mt-2 flex flex-wrap items-center gap-2">
-              <h1 className="font-mono text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+              <h1
+                className={`font-mono text-xl font-bold tracking-tight sm:text-2xl ${
+                  mode === 'page' ? 'text-white' : 'text-slate-900'
+                }`}
+              >
                 {request.reference}
               </h1>
               <CopyReferenceButton reference={request.reference} />
@@ -419,7 +425,11 @@ export function RequestWorkspace({
               <ReasonBadge reason={request.reason} />
             </div>
 
-            <p className="mt-1 text-xs text-slate-500">
+            <p
+              className={`mt-1 text-xs ${
+                mode === 'page' ? 'text-slate-400' : 'text-slate-500'
+              }`}
+            >
               Opened {formatDateTime(request.createdAt)} · Updated{' '}
               {formatRelativeTime(request.updatedAt)}
             </p>
@@ -427,12 +437,16 @@ export function RequestWorkspace({
 
           <div
             className={
-              mode === 'drawer'
+              mode === 'drawer' || mode === 'split'
                 ? 'flex items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-slate-50/80 px-3.5 py-2.5'
-                : 'flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200/90 bg-slate-50/80 px-3.5 py-2.5 sm:flex-col sm:items-end sm:gap-1'
+                : 'flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-700/80 bg-slate-900/90 px-4 py-2.5 sm:flex-col sm:items-end sm:gap-1'
             }
           >
-            <span className="text-[11px] font-semibold tracking-wider text-slate-400 uppercase">
+            <span
+              className={`text-[11px] font-semibold tracking-wider uppercase ${
+                mode === 'page' ? 'text-slate-400' : 'text-slate-400'
+              }`}
+            >
               Resolution
             </span>
             <ResolutionSummary
@@ -447,7 +461,9 @@ export function RequestWorkspace({
         className={
           mode === 'page'
             ? 'mx-auto max-w-6xl space-y-5 px-4 pb-10 sm:px-6'
-            : 'space-y-5 px-5 pb-8'
+            : mode === 'split'
+              ? 'space-y-5 p-5'
+              : 'space-y-5 px-5 pb-8'
         }
       >
         {/* Alerts */}

@@ -95,6 +95,18 @@ export interface DeskCountsDto {
   rejected: number;
   completed: number;
   totalRefundCents: number;
+  reasons: {
+    damaged: number;
+    wrongItem: number;
+    sizeIssue: number;
+    notAsDescribed: number;
+    changedMind: number;
+  };
+  resolutions: {
+    refund: number;
+    replacement: number;
+    storeCredit: number;
+  };
 }
 
 export interface ListReturnRequestsResult {
@@ -325,6 +337,14 @@ export async function listReturnRequests(
         rejected: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Rejected')::int`,
         completed: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.status} = 'Completed')::int`,
         totalRefundCents: sql<number>`COALESCE(SUM(${returnRequests.refundAmountCents}) FILTER (WHERE ${returnRequests.status} IN ('Approved', 'Completed') AND ${returnRequests.resolution} = 'Refund'), 0)::int`,
+        damaged: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Damaged')::int`,
+        wrongItem: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Wrong Item')::int`,
+        sizeIssue: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Size Issue')::int`,
+        notAsDescribed: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Not As Described')::int`,
+        changedMind: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.reason} = 'Changed Mind')::int`,
+        refundCount: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.resolution} = 'Refund')::int`,
+        replacementCount: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.resolution} = 'Replacement')::int`,
+        storeCreditCount: sql<number>`COUNT(*) FILTER (WHERE ${returnRequests.resolution} = 'Store Credit')::int`,
       })
       .from(returnRequests)
       .where(isNull(returnRequests.removedAt)),
@@ -332,15 +352,50 @@ export async function listReturnRequests(
 
   const totalItems = countRows[0]?.totalItems ?? 0;
   const totalPages = Math.max(1, Math.ceil(totalItems / query.pageSize));
-  const counts = summaryRows[0] ?? {
-    total: 0,
-    open: 0,
-    inReview: 0,
-    approved: 0,
-    rejected: 0,
-    completed: 0,
-    totalRefundCents: 0,
-  };
+  const rawSummary = summaryRows[0];
+  const counts: DeskCountsDto = rawSummary
+    ? {
+        total: rawSummary.total,
+        open: rawSummary.open,
+        inReview: rawSummary.inReview,
+        approved: rawSummary.approved,
+        rejected: rawSummary.rejected,
+        completed: rawSummary.completed,
+        totalRefundCents: rawSummary.totalRefundCents,
+        reasons: {
+          damaged: rawSummary.damaged,
+          wrongItem: rawSummary.wrongItem,
+          sizeIssue: rawSummary.sizeIssue,
+          notAsDescribed: rawSummary.notAsDescribed,
+          changedMind: rawSummary.changedMind,
+        },
+        resolutions: {
+          refund: rawSummary.refundCount,
+          replacement: rawSummary.replacementCount,
+          storeCredit: rawSummary.storeCreditCount,
+        },
+      }
+    : {
+        total: 0,
+        open: 0,
+        inReview: 0,
+        approved: 0,
+        rejected: 0,
+        completed: 0,
+        totalRefundCents: 0,
+        reasons: {
+          damaged: 0,
+          wrongItem: 0,
+          sizeIssue: 0,
+          notAsDescribed: 0,
+          changedMind: 0,
+        },
+        resolutions: {
+          refund: 0,
+          replacement: 0,
+          storeCredit: 0,
+        },
+      };
 
   return {
     items: rows.map((r) => serializeSummary(r.request, r.notesCount)),
