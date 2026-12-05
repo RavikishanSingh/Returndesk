@@ -242,6 +242,24 @@ describe.skipIf(!hasLiveDatabase)(
       );
       expect(noteRes.status).toBe(201);
 
+      // List and CSV export endpoints must report accurate non-zero notesCount
+      const listWithNote = await listRequestsRoute(
+        new Request(
+          `http://localhost/api/requests?search=${encodeURIComponent(`${testOrderPrefix}-R124`)}`
+        )
+      );
+      expect(listWithNote.status).toBe(200);
+      const listWithNoteBody = await listWithNote.json();
+      expect(listWithNoteBody.items[0]?.notesCount).toBe(1);
+
+      const exportWithNote = await exportRequestsRoute(
+        new Request(
+          `http://localhost/api/requests/export?search=${encodeURIComponent(`${testOrderPrefix}-R124`)}`
+        )
+      );
+      expect(exportWithNote.status).toBe(200);
+      expect(await exportWithNote.text()).toContain(',1,');
+
       // Notes cannot be edited or deleted (405)
       expect(patchNoteRoute().status).toBe(405);
       expect(deleteNoteRoute().status).toBe(405);

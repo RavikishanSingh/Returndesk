@@ -344,6 +344,16 @@ function buildPrimarySortExpr(
   }
 }
 
+// Explicitly qualify return_requests.id so PostgreSQL binds the correlated subquery
+// to the outer request row instead of return_notes.id when "id" exists in both tables.
+function notesCountSubquery() {
+  return sql<number>`(
+    SELECT COUNT(*)::int
+    FROM return_notes
+    WHERE return_notes.request_id = return_requests.id
+  )`;
+}
+
 /**
  * Fetches a paginated, SQL-filtered request page alongside desk metrics and 14-day analytics.
  */
@@ -362,11 +372,7 @@ export async function listReturnRequests(
     .select({
       request: returnRequests,
       totalItems: sql<number>`COUNT(*) OVER()::int`,
-      notesCount: sql<number>`(
-        SELECT COUNT(*)::int
-        FROM return_notes
-        WHERE return_notes.request_id = ${returnRequests.id}
-      )`,
+      notesCount: notesCountSubquery(),
     })
     .from(returnRequests)
     .where(whereClause)
@@ -606,11 +612,7 @@ export async function exportReturnRequestsForCsv(
   const rows = await database
     .select({
       request: returnRequests,
-      notesCount: sql<number>`(
-        SELECT COUNT(*)::int
-        FROM return_notes
-        WHERE return_notes.request_id = ${returnRequests.id}
-      )`,
+      notesCount: notesCountSubquery(),
     })
     .from(returnRequests)
     .where(whereClause)
