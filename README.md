@@ -30,7 +30,6 @@ A full-stack customer returns, replacements, and refund operations desk built wi
 8. [Frontend Highlights & What Was Added Beyond Core Scope](#frontend-highlights--what-was-added-beyond-core-scope)
 9. [Assumptions & Scope Boundaries](#assumptions--scope-boundaries)
 10. [Deploying to Netlify](#deploying-to-netlify)
-11. [Time Spent](#time-spent)
 
 ---
 
@@ -265,9 +264,3 @@ Next.js App Router applications with dynamic pages and API Route Handlers (`/api
    - `DATABASE_URL` = your Supabase Session Pooler connection string
    - `DATABASE_SSL` = `true`
 4. Trigger **Deploy project without cache** (or **Clear cache and deploy site**).
-
----
-
-## Time Spent
-
-~4.5 hours across PostgreSQL schema & migration design, business-rule service & API endpoints, automated Vitest unit + PostgreSQL integration suite, animated analytics dashboard & responsive UI, and verification.
