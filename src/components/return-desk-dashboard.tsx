@@ -210,6 +210,7 @@ export function ReturnDeskDashboard({
   const [inspectId, setInspectId] = useState<string | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const pendingSlashFocusRef = useRef(false);
 
   const currentQueryKey = JSON.stringify({
     search: debouncedSearch,
@@ -270,10 +271,12 @@ export function ReturnDeskDashboard({
 
       if (shortcutsOpen) return;
 
-      if (e.key === '/') {
+      if (e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey) {
         e.preventDefault();
+        // Wait for keyup to move focus so Chromium/Playwright keystroke insertion completes
+        // before the search input is active and never leaks a literal "/" character.
+        pendingSlashFocusRef.current = true;
         if (activeTab === 'analytics') setActiveTab('desk');
-        searchInputRef.current?.focus();
       } else if (
         e.key.toLowerCase() === 'n' &&
         !e.metaKey &&
@@ -285,8 +288,20 @@ export function ReturnDeskDashboard({
       }
     }
 
+    function handleKeyUp(e: KeyboardEvent) {
+      if (e.key === '/' && pendingSlashFocusRef.current) {
+        pendingSlashFocusRef.current = false;
+        searchInputRef.current?.focus();
+      }
+    }
+
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    window.addEventListener('keyup', handleKeyUp);
+    return () => {
+      pendingSlashFocusRef.current = false;
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('keyup', handleKeyUp);
+    };
   }, [createOpen, commandOpen, shortcutsOpen, inspectId, activeTab]);
 
   const reloadRequests = useCallback(async () => {
