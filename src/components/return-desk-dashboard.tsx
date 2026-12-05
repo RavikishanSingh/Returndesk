@@ -17,6 +17,7 @@ import {
   Download,
   Eye,
   Inbox,
+  Keyboard,
   LayoutDashboard,
   LayoutList,
   Loader2,
@@ -82,6 +83,43 @@ const SORT_LABELS: Record<SortField, string> = {
   customerName: 'Customer Name',
   refundAmount: 'Refund Amount',
 };
+
+const KEYBOARD_SHORTCUTS: ReadonlyArray<{
+  keys: readonly string[];
+  label: string;
+  description: string;
+}> = [
+  {
+    keys: ['⌘K', 'Ctrl+K'],
+    label: 'Quick jump',
+    description: 'Open or toggle the Command Palette to jump to any request or status view.',
+  },
+  {
+    keys: ['/'],
+    label: 'Search',
+    description: 'Focus the search bar immediately (switches to Returns Desk if needed).',
+  },
+  {
+    keys: ['Enter'],
+    label: 'Run search',
+    description: 'Execute the current search query immediately without waiting for debounce.',
+  },
+  {
+    keys: ['N'],
+    label: 'New request',
+    description: 'Open the Raise Return Request modal.',
+  },
+  {
+    keys: ['Esc'],
+    label: 'Close overlay',
+    description: 'Close any open modal, inspector drawer, or command palette.',
+  },
+  {
+    keys: ['?'],
+    label: 'Shortcuts',
+    description: 'Toggle this keyboard shortcuts reference.',
+  },
+];
 
 const EMPTY_COUNTS: DeskCountsDto = {
   total: 0,
@@ -168,6 +206,7 @@ export function ReturnDeskDashboard({
   const [exportBusy, setExportBusy] = useState(false);
   const [createOpen, setCreateOpen] = useState(initialCreateOpen);
   const [commandOpen, setCommandOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [inspectId, setInspectId] = useState<string | null>(null);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -193,12 +232,18 @@ export function ReturnDeskDashboard({
     return () => window.clearTimeout(timer);
   }, [searchInput, debouncedSearch]);
 
-  // Global keyboard shortcuts: Cmd/Ctrl+K command palette, "/" search, "n" create, "Esc" close drawer
+  // Global keyboard shortcuts: Cmd/Ctrl+K command palette, "/" search, "n" create, "?" help, "Esc" close
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
+        setShortcutsOpen(false);
         setCommandOpen((prev) => !prev);
+        return;
+      }
+
+      if (e.key === 'Escape' && shortcutsOpen) {
+        setShortcutsOpen(false);
         return;
       }
 
@@ -217,11 +262,24 @@ export function ReturnDeskDashboard({
 
       if (isTyping || createOpen || commandOpen || inspectId) return;
 
+      if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        e.preventDefault();
+        setShortcutsOpen((prev) => !prev);
+        return;
+      }
+
+      if (shortcutsOpen) return;
+
       if (e.key === '/') {
         e.preventDefault();
         if (activeTab === 'analytics') setActiveTab('desk');
         searchInputRef.current?.focus();
-      } else if (e.key === 'n' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      } else if (
+        e.key.toLowerCase() === 'n' &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey
+      ) {
         e.preventDefault();
         setCreateOpen(true);
       }
@@ -229,7 +287,7 @@ export function ReturnDeskDashboard({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [createOpen, commandOpen, inspectId, activeTab]);
+  }, [createOpen, commandOpen, shortcutsOpen, inspectId, activeTab]);
 
   const reloadRequests = useCallback(async () => {
     setIsManualRefreshing(true);
@@ -619,6 +677,20 @@ export function ReturnDeskDashboard({
                   </button>
                 </div>
               )}
+
+              <button
+                type="button"
+                onClick={() => setShortcutsOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-700 shadow-2xs transition hover:bg-slate-50"
+                aria-label="Keyboard shortcuts"
+                title="View keyboard shortcuts (?)"
+              >
+                <Keyboard className="h-3.5 w-3.5 text-slate-500" />
+                <span className="hidden md:inline">Shortcuts</span>
+                <kbd className="hidden rounded bg-slate-100 px-1 py-0.5 font-mono text-[10px] font-semibold text-slate-500 ring-1 ring-slate-200 sm:inline">
+                  ?
+                </kbd>
+              </button>
 
               <button
                 type="button"
@@ -1463,6 +1535,37 @@ export function ReturnDeskDashboard({
               )}
             </>
           )}
+
+          {/* Visible Keyboard Shortcuts Bar */}
+          <footer
+            aria-label="Keyboard shortcuts"
+            className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-white/80 px-4 py-2.5 text-xs text-slate-600 shadow-[0_1px_2px_rgba(15,23,42,0.02)]"
+          >
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700">
+                <Keyboard className="h-3.5 w-3.5 text-slate-400" />
+                <span>Shortcuts</span>
+              </span>
+              {KEYBOARD_SHORTCUTS.map((sc) => (
+                <span
+                  key={sc.label}
+                  className="inline-flex items-center gap-1.5 text-[11px]"
+                >
+                  <kbd className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-slate-700">
+                    {sc.keys[0]}
+                  </kbd>
+                  <span className="text-slate-500">{sc.label}</span>
+                </span>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShortcutsOpen(true)}
+              className="text-[11px] font-medium text-slate-500 underline decoration-slate-300 underline-offset-2 transition hover:text-slate-900"
+            >
+              Details
+            </button>
+          </footer>
         </main>
       </div>
 
@@ -1493,6 +1596,80 @@ export function ReturnDeskDashboard({
         onFilterStatuses={applyStatusFilter}
         onResetAll={handleResetFilters}
       />
+
+      {shortcutsOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/55 px-4 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="keyboard-shortcuts-title"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShortcutsOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-slate-200/80 px-5 py-4">
+              <div className="flex items-center gap-2">
+                <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-slate-900 text-amber-400">
+                  <Keyboard className="h-3.5 w-3.5" />
+                </span>
+                <div>
+                  <h2
+                    id="keyboard-shortcuts-title"
+                    className="text-sm font-semibold text-slate-900"
+                  >
+                    Keyboard Shortcuts
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    Active across the ReturnDesk workspace
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShortcutsOpen(false)}
+                aria-label="Close shortcuts dialog"
+                className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <ul className="divide-y divide-slate-100 px-5 py-2">
+              {KEYBOARD_SHORTCUTS.map((sc) => (
+                <li
+                  key={sc.label}
+                  className="flex items-start justify-between gap-4 py-3"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-slate-900">
+                      {sc.label}
+                    </p>
+                    <p className="mt-0.5 text-[11px] leading-relaxed text-slate-500">
+                      {sc.description}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1 pt-0.5">
+                    {sc.keys.map((keyLabel) => (
+                      <kbd
+                        key={keyLabel}
+                        className="rounded-md border border-slate-200 bg-slate-50 px-2 py-1 font-mono text-[11px] font-semibold text-slate-800 shadow-2xs"
+                      >
+                        {keyLabel}
+                      </kbd>
+                    ))}
+                  </div>
+                </li>
+              ))}
+            </ul>
+
+            <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-5 py-2.5 text-[11px] text-slate-500">
+              <span>Disabled automatically while typing in inputs</span>
+              <span className="font-mono">ESC to close</span>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Slide-Over Quick-Inspect Drawer */}
       {inspectId && (

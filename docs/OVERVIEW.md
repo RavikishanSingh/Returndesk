@@ -81,7 +81,7 @@ Opening the workspace routes first-time visitors to a clean team login screen wi
 
 ### 5. Productivity Shortcuts & Export
 - **Command Palette (`Ctrl + K` / `⌘ + K`):** Search tickets live or jump to status views without touching the mouse.
-- **Keyboard Shortcuts:** `/` jumps to search, `N` opens the **New Return Request** modal, and `Escape` closes drawers or modals.
+- **Keyboard Shortcuts:** `/` jumps to search, `Enter` executes search immediately, `N` opens the **New Return Request** modal, `?` opens the **Keyboard Shortcuts** panel (also shown in the workspace footer), and `Escape` closes overlays.
 - **CSV Export (`Export CSV`):** Downloads the currently filtered and sorted queue straight from PostgreSQL with spreadsheet formula-injection protection.
 
 ---

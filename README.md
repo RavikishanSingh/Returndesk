@@ -238,7 +238,7 @@ All failures return a consistent, machine-readable JSON envelope (never `200` wi
 - **Added Beyond Core Scope**:
   1. **Animated Analytics Dashboard (`Analytics` & `Dashboard` views)**: SQL-computed count-up KPIs (`Active Returns`, `Approval Rate`, `Avg Decision Time`, `Refund Exposure`), interactive 14-day inflow & approval SVG area chart, resolution mix donut, reason refund-impact bars, and recent activity feed.
   2. **Split Desk Workbench & Slide-Over Inspector**: Inspect and work requests side-by-side (`Split Desk` on `xl+`) or in a slide-over drawer (`Inspect`), alongside the full `/requests/[id]` detail page sharing the same obsidian sidebar shell.
-  3. **Command Palette (`Ctrl+K` / `⌘K`) & Keyboard Shortcuts**: `/` focuses search, `N` opens New Return Request, `Escape` closes drawers/modals.
+  3. **Command Palette (`Ctrl+K` / `⌘K`) & Keyboard Shortcuts**: Visible workspace footer bar & header **Shortcuts (`?`)** dialog covering `Ctrl+K`/`⌘K` Quick Jump, `/` search focus, `Enter` immediate search, `N` New Return Request, `?` shortcut panel, and `Escape` close overlays.
   4. **Server-Generated CSV Export**: Downloads filtered/sorted active requests from PostgreSQL via `GET /api/requests/export`.
   5. **Non-API-Blocking Sign-In (`/login`)**: Opening `/` or `/requests/[id]` directs users to a 1-click team sign-in screen attributing notes & transitions to the active agent, while `/api/*` remains open for direct API evaluation.
   6. **Automated Unit & Live PostgreSQL Integration Suite**: `17` tests (`tests/domain-rules.test.ts` + `tests/postgres-integration.test.ts`).
